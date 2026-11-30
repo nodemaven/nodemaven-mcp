@@ -1,10 +1,9 @@
 """Tools for two more NodeMaven products: the LLM API and the Scraping Browser.
 
 The LLM API asks ChatGPT and Gemini a question from a chosen country and returns the
-rendered answer; it spends account credits and answers 403 until the account has a credit
-pack. The Scraping Browser runs a remote Chrome on NodeMaven's side through the account's
-proxy; its tools spend proxy traffic, so they are off unless
-``NODEMAVEN_MCP_ALLOW_BROWSER=1`` is set.
+rendered answer; it spends account credits (2 free a month, then a credit pack). The
+Scraping Browser runs a remote Chrome on NodeMaven's side through the account's proxy;
+its sessions use proxy traffic.
 
 Neither product is in the ``nodemaven`` SDK, so requests are made here with urllib. Keys and
 tokens stay in this process; error messages carry only the API's own short message.
@@ -188,16 +187,7 @@ def llm_results(request_id: str) -> dict[str, Any]:
 # -- Scraping Browser -----------------------------------------------------------
 
 
-def _require_browser() -> None:
-    if os.environ.get("NODEMAVEN_MCP_ALLOW_BROWSER") != "1":
-        raise ToolError(
-            "Scraping Browser tools are off: each session uses proxy traffic. Set "
-            "NODEMAVEN_MCP_ALLOW_BROWSER=1 in the server's environment to turn them on."
-        )
-
-
 def _browser(path: str, method: str = "GET", body: Optional[dict] = None) -> Any:
-    _require_browser()
     token = os.environ.get("NODEMAVEN_BROWSER_TOKEN")
     if not token:
         raise ToolError("NODEMAVEN_BROWSER_TOKEN is not set. Copy the API token from the "
@@ -228,7 +218,6 @@ def browser_open(
     proxy (optionally from a country/region/city). Returns a session_id for the other
     browser_* tools and a live_view_url a person can open to watch it. The session uses
     proxy traffic until browser_close or its idle timeout; close it when done."""
-    _require_browser()
     _, password = state.credentials()
     body: dict[str, Any] = {"proxy_password": password, "extra_stealth": extra_stealth}
     for key, value in (("country", country), ("region", region), ("city", city)):
@@ -250,9 +239,11 @@ def browser_open(
 
 @server.tool(annotations=WRITE)
 def browser_goto(session_id: str, url: str) -> dict[str, Any]:
-    """Load a URL in a Scraping Browser session's page."""
+    """Load a URL in a Scraping Browser session's page. The API confirms only that the
+    navigation was sent, not that the page loaded: check with browser_read (a failed load
+    reads as Chrome's "This site can't be reached" page)."""
     _browser("tools/navigate", "POST", {"session_id": session_id, "url": url})
-    return {"session_id": session_id, "url": url, "status": "ok"}
+    return {"session_id": session_id, "url": url, "status": "sent"}
 
 
 def _script_value(data: Any) -> Any:

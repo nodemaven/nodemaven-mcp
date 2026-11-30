@@ -25,6 +25,13 @@ for scraping and automation.
 - `account_status`, `traffic_stats`, `top_domains`: traffic left and usage.
 - Sub-users and whitelisted IPs: listing is always allowed; creating, changing and deleting
   them needs `NODEMAVEN_MCP_ALLOW_WRITE=1`. Confirm with the user before any of these.
+- `ask_llm`, `llm_results`, `llm_balance`: ask ChatGPT or Gemini a question from a chosen
+  location through the NodeMaven LLM API. Each question to each platform spends one credit;
+  check `llm_balance` first.
+- `browser_open`, `browser_goto`, `browser_read`, `browser_screenshot`, `browser_task`,
+  `browser_close`: a remote Chrome on NodeMaven's Scraping Browser. They need the user's
+  Scraping Browser token; if a tool says it is missing or expired, ask the user for it.
+  Sessions use proxy traffic, so close each one when done.
 
 Prefer `proxy_url` with a sticky session for scraping one site, and check the proxy with
 `check_proxy` before a long run.

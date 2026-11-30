@@ -3,7 +3,10 @@
 Needs NODEMAVEN_APIKEY in the environment. Prints results without secrets, and
 fails if the account's proxy password appears in any tool result. With
 NODEMAVEN_MCP_ALLOW_WRITE=1 it also creates a sub-user and a whitelisted IP
-(SMOKE_WHITELIST_IP, default 192.0.2.10), changes them and deletes them.
+(SMOKE_WHITELIST_IP, default 192.0.2.10), changes them and deletes them. With
+SMOKE_PRODUCTS=1 (and NODEMAVEN_BROWSER_TOKEN) it also asks the LLM API one question
+and drives one Scraping Browser session end to end. The key and the browser token are
+searched for in every result too.
 Run: python tests/live_smoke.py
 """
 
@@ -53,11 +56,42 @@ def write_calls(results: dict) -> list:
     ]
 
 
+def product_calls(results: dict) -> list:
+    """LLM API and Scraping Browser: one LLM credit, one browser session (closed at the
+    end) and one short browser task, which is billed."""
+    sid = lambda: results["browser_open"]["session_id"]  # noqa: E731
+    return [
+        ("llm_balance", lambda: {}),
+        ("ask_llm", lambda: {"question": "What is a residential proxy? One sentence.",
+                             "platforms": ["chatgpt"], "country": "us"}),
+        ("llm_results", lambda: {"request_id": results["ask_llm"]["request_id"]}),
+        ("browser_open", lambda: {"country": "us"}),
+        ("browser_goto", lambda: {"session_id": sid(), "url": "https://example.com"}),
+        ("browser_read", lambda: {"session_id": sid(), "max_chars": 300}),
+        ("browser_read", lambda: {"session_id": sid(), "format": "html", "max_chars": 300}),
+        ("browser_screenshot", lambda: {"session_id": sid()}),
+        ("browser_task", lambda: {"session_id": sid(), "wait_seconds": 120,
+                                  "prompt": "Return the main heading of this page."}),
+        ("browser_task_result", lambda: {"run_id": results["browser_task"]["run_id"]}),
+        ("browser_close", lambda: {"session_id": sid()}),
+    ]
+
+
+def describe(result) -> object:
+    if result.structured_content:
+        return result.structured_content
+    return [c.text if getattr(c, "type", "") == "text" else
+            f"<{c.type} {getattr(c, 'mimeType', '')} {len(getattr(c, 'data', '') or '')} b64 chars>"
+            for c in result.content]
+
+
 async def main() -> int:
     if not os.environ.get("NODEMAVEN_APIKEY"):
         print("set NODEMAVEN_APIKEY first")
         return 2
     password = Client().me()["proxy_password"]
+    secrets = (password, *(os.environ.get(k) for k in (
+        "NODEMAVEN_PASSWORD", "NODEMAVEN_APIKEY", "NODEMAVEN_BROWSER_TOKEN")))
     # Without the reveal flag, so no password - the account's or a new sub-user's - is printed.
     env = {k: v for k, v in os.environ.items() if k != "NODEMAVEN_MCP_REVEAL_PASSWORD"}
     params = StdioServerParameters(command=shutil.which("nodemaven-mcp"), env=env)
@@ -69,6 +103,8 @@ async def main() -> int:
             calls = [(n, (lambda a=a: a)) for n, a in CALLS]
             if os.environ.get("NODEMAVEN_MCP_ALLOW_WRITE") == "1":
                 calls += write_calls(results)
+            if os.environ.get("SMOKE_PRODUCTS") == "1":
+                calls += product_calls(results)
             for name, make_args in calls:
                 try:
                     args = make_args()
@@ -76,13 +112,13 @@ async def main() -> int:
                     print(f"{name}: skipped, an earlier step failed")
                     continue
                 result = await session.call_tool(name, args)
-                payload = result.structured_content or [c.text for c in result.content]
+                payload = describe(result)
                 if not result.is_error:
                     results[name] = payload
                 text = json.dumps(payload)
-                if password and password in text:
+                if any(s and s in text for s in secrets):
                     leaks += 1
-                    print(f"{name}: LEAK - result contains the proxy password")
+                    print(f"{name}: LEAK - result contains a password, key or token")
                     continue
                 if name == "list_sub_users" and not result.is_error:
                     text = f"{len(payload.get('rows', []))} sub-users, next_page={payload.get('next_page')}"

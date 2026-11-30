@@ -61,7 +61,6 @@ def api(monkeypatch):
     monkeypatch.setenv("NODEMAVEN_BROWSER_TOKEN", TOKEN)
     monkeypatch.setenv("NODEMAVEN_LOGIN", "acct_user")
     monkeypatch.setenv("NODEMAVEN_PASSWORD", PASSWORD)
-    monkeypatch.delenv("NODEMAVEN_MCP_ALLOW_BROWSER", raising=False)
     monkeypatch.setattr(srv, "state", srv._State())
     monkeypatch.setattr(prod, "state", srv.state)
     monkeypatch.setattr(prod, "POLL_SECONDS", 0.01)
@@ -137,17 +136,17 @@ def test_llm_errors_say_what_to_fix_and_never_carry_the_key(api):
     assert "not available in 'ru'" in str(exc.value)
 
 
-def test_browser_tools_are_off_until_allowed(api):
+def test_browser_tools_without_a_token_say_where_to_get_one(api, monkeypatch):
+    monkeypatch.delenv("NODEMAVEN_BROWSER_TOKEN")
     for call in (lambda: prod.browser_open(), lambda: prod.browser_goto("s", "https://x"),
                  lambda: prod.browser_close("s")):
         with pytest.raises(ToolError) as exc:
             call()
-        assert "NODEMAVEN_MCP_ALLOW_BROWSER" in str(exc.value)
+        assert "NODEMAVEN_BROWSER_TOKEN" in str(exc.value)
     assert api.requests == []
 
 
 def test_browser_open_uses_the_proxy_password_and_returns_no_secret(api, monkeypatch):
-    monkeypatch.setenv("NODEMAVEN_MCP_ALLOW_BROWSER", "1")
     api.on("POST", "sessions", (200, {"data": {
         "id": "ses_1", "status": "running",
         "cdp_url": f"wss://browser.nodemaven.com/sessions/ses_1?token={TOKEN}"}}))
@@ -165,7 +164,6 @@ def test_browser_open_uses_the_proxy_password_and_returns_no_secret(api, monkeyp
 
 
 def test_browser_read_returns_text_or_html_cut_to_size(api, monkeypatch):
-    monkeypatch.setenv("NODEMAVEN_MCP_ALLOW_BROWSER", "1")
     api.on("POST", "tools/execute-code", (200, {"data": {"result": {
         "url": "https://example.com/", "title": "Example", "text": "a" * 50}}}))
     api.on("POST", "tools/content", (200, {"data": {"content": "<html>" + "b" * 50}}))
@@ -178,7 +176,6 @@ def test_browser_read_returns_text_or_html_cut_to_size(api, monkeypatch):
 
 
 def test_browser_read_takes_a_json_string_and_falls_back_to_the_html(api, monkeypatch):
-    monkeypatch.setenv("NODEMAVEN_MCP_ALLOW_BROWSER", "1")
     api.on("POST", "tools/execute-code",
            # The live API wraps the value CDP-style: {"type": ..., "value": ...}.
            (200, {"data": {"result": {"type": "string", "value": json.dumps(
@@ -196,7 +193,6 @@ def test_browser_read_takes_a_json_string_and_falls_back_to_the_html(api, monkey
 
 
 def test_browser_screenshot_is_an_image(api, monkeypatch):
-    monkeypatch.setenv("NODEMAVEN_MCP_ALLOW_BROWSER", "1")
     png = b"\x89PNG\r\n\x1a\nfake"
     api.on("POST", "tools/screenshot", (200, {"data": {
         "screenshot": base64.b64encode(png).decode(), "format": "png"}}))
@@ -205,7 +201,6 @@ def test_browser_screenshot_is_an_image(api, monkeypatch):
 
 
 def test_browser_task_waits_for_the_run(api, monkeypatch):
-    monkeypatch.setenv("NODEMAVEN_MCP_ALLOW_BROWSER", "1")
     api.on("POST", "tools/perform-web-task", (202, {"data": {"id": "run_1",
                                                              "status": "running"}}))
     api.on("GET", "tools/perform-web-task/run_1",
@@ -217,7 +212,6 @@ def test_browser_task_waits_for_the_run(api, monkeypatch):
 
 
 def test_an_expired_browser_token_says_where_to_get_a_new_one(api, monkeypatch):
-    monkeypatch.setenv("NODEMAVEN_MCP_ALLOW_BROWSER", "1")
     api.on("DELETE", "sessions/ses_1", (401, {"error": "token expired"}))
     with pytest.raises(ToolError) as exc:
         prod.browser_close("ses_1")

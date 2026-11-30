@@ -44,7 +44,7 @@ These change the account and work only with `NODEMAVEN_MCP_ALLOW_WRITE=1`:
 
 Asks ChatGPT and Gemini through the NodeMaven LLM API. Each question to each platform
 spends one credit, refunded if that answer fails; an account gets 2 free credits a
-month and needs a credit pack to use the API.
+month, and a credit pack for more.
 
 | Tool | What it does |
 |---|---|
@@ -55,8 +55,8 @@ month and needs a credit pack to use the API.
 ### Scraping Browser
 
 A remote Chrome on NodeMaven's side, routed through your proxy. Sessions use proxy
-traffic, so these tools work only with `NODEMAVEN_MCP_ALLOW_BROWSER=1` and a
-`NODEMAVEN_BROWSER_TOKEN` from the dashboard's Scraping Browser page.
+traffic. These tools need a `NODEMAVEN_BROWSER_TOKEN` from the dashboard's Scraping
+Browser page.
 
 | Tool | What it does |
 |---|---|
@@ -100,8 +100,7 @@ Without `uv`: `pip install nodemaven-mcp` and use `"command": "nodemaven-mcp"`.
 | `NODEMAVEN_LOGIN`, `NODEMAVEN_PASSWORD` | Optional. Proxy credentials to use instead of the account's own, e.g. a sub-user. |
 | `NODEMAVEN_MCP_ALLOW_WRITE` | `1` allows the tools that change the account. Off by default. |
 | `NODEMAVEN_MCP_REVEAL_PASSWORD` | `1` puts real passwords into `proxy_url` and `create_sub_user` output. Off by default. |
-| `NODEMAVEN_MCP_ALLOW_BROWSER` | `1` allows the Scraping Browser tools. Off by default. |
-| `NODEMAVEN_BROWSER_TOKEN` | The token from the dashboard's Scraping Browser page. Needed for the browser tools. It expires; copy the current one when the tools say so. |
+| `NODEMAVEN_BROWSER_TOKEN` | The token from the dashboard's Scraping Browser page. Needed for the browser tools. It is valid for 30 days; copy the current one when the tools say so. |
 
 ## Credentials
 
