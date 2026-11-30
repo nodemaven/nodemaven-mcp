@@ -143,8 +143,14 @@ async def main() -> int:
                 # A session left open keeps using proxy traffic until its idle timeout.
                 opened = results.get("browser_open")
                 if isinstance(opened, dict) and "browser_close" not in results:
-                    await session.call_tool("browser_close", {"session_id": opened["session_id"]})
-                    print("browser_close: closed the session after a failed step")
+                    closed = await session.call_tool(
+                        "browser_close", {"session_id": opened["session_id"]})
+                    if closed.is_error:
+                        failures += 1
+                        print("browser_close: could not close the session after a failed "
+                              "step; it ends at its idle timeout")
+                    else:
+                        print("browser_close: closed the session after a failed step")
     print("LEAKS:", leaks, "FAILED PRODUCT CALLS:", failures)
     return 1 if leaks or failures else 0
 
