@@ -6,7 +6,9 @@
   "mcpServers": {
     "nodemaven": {
       "command": "uvx",
-      "args": ["nodemaven-mcp==0.2.4"]
+      "args": [
+        "nodemaven-mcp==0.2.4"
+      ]
     }
   },
   "settings": [
@@ -14,6 +16,12 @@
       "name": "NodeMaven API key",
       "description": "Dashboard API key, from Profile in the NodeMaven dashboard (not the proxy password)",
       "envVar": "NODEMAVEN_APIKEY",
+      "sensitive": true
+    },
+    {
+      "name": "Scraping Browser token",
+      "description": "Token from the Scraping Browser page of the NodeMaven dashboard, for the browser tools (optional)",
+      "envVar": "NODEMAVEN_BROWSER_TOKEN",
       "sensitive": true
     }
   ]

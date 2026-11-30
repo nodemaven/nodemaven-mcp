@@ -217,3 +217,49 @@ def test_an_expired_browser_token_says_where_to_get_a_new_one(api, monkeypatch):
         prod.browser_close("ses_1")
     assert "NODEMAVEN_BROWSER_TOKEN" in str(exc.value)
     _no_secret(str(exc.value))
+
+
+def test_an_empty_platform_list_is_refused_before_any_credit_is_spent(api):
+    with pytest.raises(ToolError) as exc:
+        prod.ask_llm("q", platforms=[])
+    assert "platforms is empty" in str(exc.value)
+    assert api.requests == []
+
+
+def test_a_failed_poll_still_hands_back_the_request_id(api):
+    api.on("POST", "submit/", (200, {"request_id": "r9", "results": []}))
+    api.on("GET", "results/r9/", (503, {"detail": "temporarily unavailable"}))
+    with pytest.raises(ToolError) as exc:
+        prod.ask_llm("q")
+    assert "request_id r9" in str(exc.value) and "llm_results" in str(exc.value)
+
+
+def test_a_failed_task_poll_still_hands_back_the_run_id(api):
+    api.on("POST", "tools/perform-web-task", (202, {"data": {"id": "run_9",
+                                                             "status": "running"}}))
+    api.on("GET", "tools/perform-web-task/run_9", (502, {"error": "upstream failed"}))
+    with pytest.raises(ToolError) as exc:
+        prod.browser_task("ses_1", "do it")
+    assert "run_id run_9" in str(exc.value)
+
+
+def test_a_page_with_no_visible_text_is_not_read_from_its_html(api):
+    api.on("POST", "tools/execute-code", (200, {"data": {"result": {
+        "type": "string", "value": json.dumps({"url": "https://a/", "title": "T",
+                                               "text": ""})}}}))
+    out = prod.browser_read("ses_1")
+    assert out["content"] == "" and out["title"] == "T"
+    assert [r["path"] for r in api.requests] == ["tools/execute-code"]
+
+
+def test_ids_from_the_caller_are_encoded_into_the_path(api):
+    api.on("GET", "results/a%2F..%2Fb/", (200, {"request_id": "x", "results": []}))
+    prod.llm_results("a/../b")
+    assert api.requests[0]["path"] == "results/a%2F..%2Fb/"
+
+
+def test_a_404_outside_results_keeps_the_api_message(api):
+    api.on("GET", "balance/", (404, {"error": "Not found"}))
+    with pytest.raises(ToolError) as exc:
+        prod.llm_balance()
+    assert "request_id" not in str(exc.value) and "Not found" in str(exc.value)

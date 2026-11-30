@@ -89,13 +89,19 @@ async def main() -> int:
     if not os.environ.get("NODEMAVEN_APIKEY"):
         print("set NODEMAVEN_APIKEY first")
         return 2
+    products = os.environ.get("SMOKE_PRODUCTS") == "1"
+    if products and not os.environ.get("NODEMAVEN_BROWSER_TOKEN"):
+        # Checked before the LLM call, which spends a credit.
+        print("SMOKE_PRODUCTS=1 needs NODEMAVEN_BROWSER_TOKEN too")
+        return 2
     password = Client().me()["proxy_password"]
     secrets = (password, *(os.environ.get(k) for k in (
         "NODEMAVEN_PASSWORD", "NODEMAVEN_APIKEY", "NODEMAVEN_BROWSER_TOKEN")))
     # Without the reveal flag, so no password - the account's or a new sub-user's - is printed.
     env = {k: v for k, v in os.environ.items() if k != "NODEMAVEN_MCP_REVEAL_PASSWORD"}
     params = StdioServerParameters(command=shutil.which("nodemaven-mcp"), env=env)
-    leaks = 0
+    leaks = failures = 0
+    product_names = {n for n, _ in product_calls({})}
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
@@ -103,31 +109,44 @@ async def main() -> int:
             calls = [(n, (lambda a=a: a)) for n, a in CALLS]
             if os.environ.get("NODEMAVEN_MCP_ALLOW_WRITE") == "1":
                 calls += write_calls(results)
-            if os.environ.get("SMOKE_PRODUCTS") == "1":
+            if products:
                 calls += product_calls(results)
-            for name, make_args in calls:
-                try:
-                    args = make_args()
-                except (KeyError, TypeError):
-                    print(f"{name}: skipped, an earlier step failed")
-                    continue
-                result = await session.call_tool(name, args)
-                payload = describe(result)
-                if not result.is_error:
-                    results[name] = payload
-                text = json.dumps(payload)
-                if any(s and s in text for s in secrets):
-                    leaks += 1
-                    print(f"{name}: LEAK - result contains a password, key or token")
-                    continue
-                if name == "list_sub_users" and not result.is_error:
-                    text = f"{len(payload.get('rows', []))} sub-users, next_page={payload.get('next_page')}"
-                elif name == "list_locations" and args.get("kind") == "regions" and not result.is_error:
-                    text = (f"{len(payload.get('rows', []))} rows, total={payload.get('total')}, "
-                            f"next_offset={payload.get('next_offset')}")
-                print(f"{name} {args}: error={result.is_error} {text[:300]}")
-    print("LEAKS:", leaks)
-    return 1 if leaks else 0
+            try:
+                for name, make_args in calls:
+                    try:
+                        args = make_args()
+                    except (KeyError, TypeError):
+                        print(f"{name}: skipped, an earlier step failed")
+                        failures += name in product_names
+                        continue
+                    result = await session.call_tool(name, args)
+                    payload = describe(result)
+                    if result.is_error:
+                        failures += name in product_names
+                    else:
+                        results[name] = payload
+                    text = json.dumps(payload)
+                    if any(s and s in text for s in secrets):
+                        leaks += 1
+                        print(f"{name}: LEAK - result contains a password, key or token")
+                        continue
+                    if name == "list_sub_users" and not result.is_error:
+                        text = (f"{len(payload.get('rows', []))} sub-users, "
+                                f"next_page={payload.get('next_page')}")
+                    elif (name == "list_locations" and args.get("kind") == "regions"
+                          and not result.is_error):
+                        text = (f"{len(payload.get('rows', []))} rows, "
+                                f"total={payload.get('total')}, "
+                                f"next_offset={payload.get('next_offset')}")
+                    print(f"{name} {args}: error={result.is_error} {text[:300]}")
+            finally:
+                # A session left open keeps using proxy traffic until its idle timeout.
+                opened = results.get("browser_open")
+                if isinstance(opened, dict) and "browser_close" not in results:
+                    await session.call_tool("browser_close", {"session_id": opened["session_id"]})
+                    print("browser_close: closed the session after a failed step")
+    print("LEAKS:", leaks, "FAILED PRODUCT CALLS:", failures)
+    return 1 if leaks or failures else 0
 
 
 sys.exit(asyncio.run(main()))

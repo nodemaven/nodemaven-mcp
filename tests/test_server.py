@@ -110,6 +110,11 @@ PRODUCT_TOOLS = {"llm_balance", "ask_llm", "llm_results", "browser_open", "brows
                  "browser_close"}
 
 
+# Product tools that only read; the rest spend credits or proxy traffic.
+PRODUCT_READ_TOOLS = {"llm_balance", "llm_results", "browser_read", "browser_screenshot",
+                      "browser_task_result"}
+
+
 def test_tools_are_registered():
     names = {t.name for t in asyncio.run(srv.server.list_tools())}
     assert names == READ_TOOLS | WRITE_TOOLS | PRODUCT_TOOLS
@@ -221,8 +226,9 @@ def test_locations_omit_unknown_total(fake):
 
 def test_read_tools_are_read_only_and_write_tools_are_not():
     tools = {t.name: t.annotations for t in asyncio.run(srv.server.list_tools())}
-    assert all(tools[name].read_only_hint for name in READ_TOOLS)
-    assert not any(tools[name].read_only_hint for name in WRITE_TOOLS)
+    assert all(tools[name].read_only_hint for name in READ_TOOLS | PRODUCT_READ_TOOLS)
+    assert not any(tools[name].read_only_hint
+                   for name in WRITE_TOOLS | (PRODUCT_TOOLS - PRODUCT_READ_TOOLS))
     assert {n for n in WRITE_TOOLS if tools[n].destructive_hint} == {
         "reset_sub_user_usage", "delete_sub_user", "remove_whitelist_ip"}
 

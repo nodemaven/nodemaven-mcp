@@ -10,8 +10,10 @@ a site, look up locations, read traffic usage, manage sub-users and whitelisted
 IPs, ask ChatGPT and Gemini as a user in a given country sees them, and drive a remote
 Chrome on NodeMaven's Scraping Browser.
 
-Read-only by default: the tools that change the account refuse to run until you
-allow writes.
+The tools that change the account (sub-users, whitelisted IPs) refuse to run until you
+allow writes. The LLM API and Scraping Browser tools work without that: they change
+nothing on the account, but `ask_llm` spends LLM credits and browser sessions use proxy
+traffic.
 
 <!-- mcp-name: io.github.nodemaven/nodemaven-mcp -->
 
@@ -43,8 +45,8 @@ These change the account and work only with `NODEMAVEN_MCP_ALLOW_WRITE=1`:
 ### LLM API
 
 Asks ChatGPT and Gemini through the NodeMaven LLM API. Each question to each platform
-spends one credit, refunded if that answer fails; an account gets 2 free credits a
-month, and a credit pack for more.
+spends one credit, refunded if that answer fails. The API works once the account has
+bought a credit pack; it then also gets 2 free credits a month.
 
 | Tool | What it does |
 |---|---|
@@ -54,14 +56,14 @@ month, and a credit pack for more.
 
 ### Scraping Browser
 
-A remote Chrome on NodeMaven's side, routed through your proxy. Sessions use proxy
-traffic. These tools need a `NODEMAVEN_BROWSER_TOKEN` from the dashboard's Scraping
+A remote Chrome on NodeMaven's side, routed through your proxy. The pages it loads
+use proxy traffic; a session waiting idle uses none. These tools need a `NODEMAVEN_BROWSER_TOKEN` from the dashboard's Scraping
 Browser page.
 
 | Tool | What it does |
 |---|---|
-| `browser_open` | Starts a session, optionally from a country, region or city. Returns its id and a live view link to watch it. |
-| `browser_goto` | Loads a URL. |
+| `browser_open` | Starts a session, optionally from a country, region or city. Returns its id, and a live view link to watch it when the API gives one. |
+| `browser_goto` | Sends the browser to a URL. It does not confirm the page loaded: check with `browser_read`. |
 | `browser_read` | The page's visible text, or its full HTML. |
 | `browser_screenshot` | A screenshot of the page. |
 | `browser_task` | A task in plain English ("find the price of the first product"), done by NodeMaven's browser agent; with a JSON schema the result comes back in that shape. |

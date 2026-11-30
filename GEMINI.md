@@ -29,7 +29,9 @@ for scraping and automation.
   location through the NodeMaven LLM API. Each question to each platform spends one credit;
   check `llm_balance` first.
 - `browser_open`, `browser_goto`, `browser_read`, `browser_screenshot`, `browser_task`,
-  `browser_close`: a remote Chrome on NodeMaven's Scraping Browser. They need the user's
+  `browser_task_result`, `browser_close`: a remote Chrome on NodeMaven's Scraping Browser.
+  `browser_goto` does not confirm the page loaded; read it with `browser_read`. When
+  `browser_task` reports a run still going, poll it with `browser_task_result`. They need the user's
   Scraping Browser token; if a tool says it is missing or expired, ask the user for it.
   Sessions use proxy traffic, so close each one when done.
 

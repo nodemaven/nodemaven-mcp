@@ -97,7 +97,7 @@ server = MCPServer(
         "credits (llm_balance shows them). browser_open starts a remote Chrome "
         "through the proxy; browser_goto, browser_read, browser_screenshot and "
         "browser_task drive it, and browser_close ends it - close every session you "
-        "open. Browser tools work only when the server allows them."
+        "open. Browser tools need NODEMAVEN_BROWSER_TOKEN in the server's environment."
     ),
 )
 

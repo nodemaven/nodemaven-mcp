@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.request
 from typing import Any, Literal, Optional
+from urllib.parse import quote
 
 from mcp.server.mcpserver import Image
 from mcp.server.mcpserver.exceptions import ToolError
@@ -60,14 +61,14 @@ def _message(body: bytes) -> str:
 
 
 def _request(base: str, path: str, auth: dict[str, str], method: str = "GET",
-             body: Optional[dict] = None) -> Any:
+             body: Optional[dict] = None, timeout: float = TIMEOUT) -> Any:
     data = json.dumps(body).encode() if body is not None else None
     headers = {**auth, "Accept": "application/json", "User-Agent": state.user_agent()}
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as exc:
         raise ApiError(exc.code, _message(exc.read()) or exc.reason) from None
@@ -82,27 +83,42 @@ def _request(base: str, path: str, auth: dict[str, str], method: str = "GET",
 # -- LLM API ------------------------------------------------------------------
 
 
-def _llm(path: str, method: str = "GET", body: Optional[dict] = None) -> Any:
+def _id(value: str) -> str:
+    """An id from the caller, safe to put in a URL path."""
+    return quote(str(value), safe="")
+
+
+def _timeout(deadline: Optional[float]) -> float:
+    """The HTTP timeout left before a polling deadline (at least a few seconds)."""
+    if deadline is None:
+        return TIMEOUT
+    return max(5.0, min(TIMEOUT, deadline - time.monotonic()))
+
+
+def _llm(path: str, method: str = "GET", body: Optional[dict] = None,
+         timeout: float = TIMEOUT) -> Any:
     key = os.environ.get("NODEMAVEN_APIKEY")
     if not key:
         raise ToolError("NODEMAVEN_APIKEY is not set. The LLM API uses the API key from the "
                         "Profile section of the NodeMaven dashboard.")
     base = os.environ.get("NODEMAVEN_LLM_BASE_URL", LLM_BASE_URL)
     try:
-        return _request(base, path, {"Authorization": f"x-api-key {key}"}, method, body)
+        return _request(base, path, {"Authorization": f"x-api-key {key}"}, method, body,
+                        timeout)
     except ApiError as exc:
-        raise ToolError(_llm_reason(exc)) from None
+        raise ToolError(_llm_reason(exc, results=path.startswith("results/"))) from None
 
 
-def _llm_reason(exc: ApiError) -> str:
+def _llm_reason(exc: ApiError, results: bool = False) -> str:
     low = exc.message.lower()
     if "credit" in low or "purchase" in low:
-        return (f"{exc.message}. The LLM API needs credits: buy a credit pack in the "
-                "NodeMaven dashboard (an account gets 2 free credits a month).")
+        return (f"{exc.message}. The LLM API needs credits: the account needs a credit "
+                "pack bought in the NodeMaven dashboard, which also unlocks 2 free credits "
+                "a month.")
     if exc.status in (401, 403) and ("api key" in low or "credentials" in low):
         return (f"{exc.message}. Check NODEMAVEN_APIKEY: it is the key from the Profile "
                 "section of the NodeMaven dashboard.")
-    if exc.status == 404:
+    if exc.status == 404 and results:
         return "No such request_id on this account."
     return f"LLM API error {exc.status}: {exc.message}"
 
@@ -127,8 +143,8 @@ def _answers(rows: list) -> list[dict[str, Any]]:
     return out
 
 
-def _results(request_id: str) -> dict[str, Any]:
-    data = _llm(f"results/{request_id}/")
+def _results(request_id: str, deadline: Optional[float] = None) -> dict[str, Any]:
+    data = _llm(f"results/{_id(request_id)}/", timeout=_timeout(deadline))
     answers = _answers(data.get("results") if isinstance(data, dict) else None)
     pending = sum(1 for a in answers if a.get("status") == "pending")
     return {"request_id": request_id, "pending": pending, "answers": answers}
@@ -156,7 +172,9 @@ def ask_llm(
     credit per platform (refunded if that answer fails). Most answers take 20-90 seconds;
     whatever is not ready after wait_seconds comes back as pending, with a request_id for
     llm_results. platforms defaults to ["chatgpt"]; country is a 2-letter code."""
-    platforms = list(dict.fromkeys(platforms or ["chatgpt"]))
+    platforms = list(dict.fromkeys(["chatgpt"] if platforms is None else platforms))
+    if not platforms:
+        raise ToolError("platforms is empty: name chatgpt, gemini or both")
     if not question.strip():
         raise ToolError("question is empty")
     location = {"country": country.strip().lower()}
@@ -171,10 +189,15 @@ def ask_llm(
         raise ToolError("the LLM API accepted the question but returned no request_id")
     deadline = time.monotonic() + max(0, min(wait_seconds, MAX_WAIT))
     while True:
-        out = _results(request_id)
-        if not out["pending"] or time.monotonic() >= deadline:
+        try:
+            out = _results(request_id, deadline)
+        except ToolError as exc:
+            raise ToolError(f"{exc} The question was accepted as request_id {request_id}; "
+                            "call llm_results with it later.") from None
+        left = deadline - time.monotonic()
+        if not out["pending"] or left <= 0:
             return out
-        time.sleep(POLL_SECONDS)
+        time.sleep(min(POLL_SECONDS, left))
 
 
 @server.tool(annotations=READ_ONLY)
@@ -187,14 +210,16 @@ def llm_results(request_id: str) -> dict[str, Any]:
 # -- Scraping Browser -----------------------------------------------------------
 
 
-def _browser(path: str, method: str = "GET", body: Optional[dict] = None) -> Any:
+def _browser(path: str, method: str = "GET", body: Optional[dict] = None,
+             timeout: float = TIMEOUT) -> Any:
     token = os.environ.get("NODEMAVEN_BROWSER_TOKEN")
     if not token:
         raise ToolError("NODEMAVEN_BROWSER_TOKEN is not set. Copy the API token from the "
                         "Scraping Browser page of the NodeMaven dashboard.")
     base = os.environ.get("NODEMAVEN_BROWSER_BASE_URL", BROWSER_BASE_URL)
     try:
-        data = _request(base, path, {"Authorization": f"Bearer {token}"}, method, body)
+        data = _request(base, path, {"Authorization": f"Bearer {token}"}, method, body,
+                        timeout)
     except ApiError as exc:
         if exc.status == 401:
             raise ToolError(f"{exc.message or 'unauthorized'}. The Scraping Browser token has "
@@ -216,7 +241,8 @@ def browser_open(
 ) -> dict[str, Any]:
     """Start a remote Chrome on NodeMaven's Scraping Browser, routed through the account's
     proxy (optionally from a country/region/city). Returns a session_id for the other
-    browser_* tools and a live_view_url a person can open to watch it. The session uses
+    browser_* tools and, when the API gives one, a live_view_url a person can open to
+    watch it. The session uses
     proxy traffic until browser_close or its idle timeout; close it when done."""
     _, password = state.credentials()
     body: dict[str, Any] = {"proxy_password": password, "extra_stealth": extra_stealth}
@@ -229,7 +255,7 @@ def browser_open(
         raise ToolError("the Scraping Browser created no session id")
     out: dict[str, Any] = {"session_id": session_id, "status": created.get("status")}
     try:
-        conn = _browser(f"sessions/{session_id}/connection")
+        conn = _browser(f"sessions/{_id(session_id)}/connection")
         if isinstance(conn, dict) and conn.get("live_view_url"):
             out["live_view_url"] = conn["live_view_url"]
     except ToolError:
@@ -312,7 +338,8 @@ def browser_read(session_id: str, format: Literal["text", "html"] = "text",
         })
         result = _script_value(data)
     content = result.get("text") if isinstance(result, dict) else None
-    if format == "html" or not content:
+    # An empty string is a page with no visible text; only a missing value falls back.
+    if format == "html" or not isinstance(content, str):
         data = _browser("tools/content", "POST", {"session_id": session_id})
         html = data.get("content") if isinstance(data, dict) else None
         html = html if isinstance(html, str) else ""
@@ -363,16 +390,26 @@ def browser_task(session_id: str, prompt: str, output_schema: Optional[dict] = N
         raise ToolError("the Scraping Browser started no task run")
     deadline = time.monotonic() + max(0, min(wait_seconds, MAX_WAIT))
     while True:
-        out = browser_task_result(run_id)
-        if out["status"] != "running" or time.monotonic() >= deadline:
+        try:
+            out = _task_result(run_id, deadline)
+        except ToolError as exc:
+            raise ToolError(f"{exc} The task is running as run_id {run_id}; call "
+                            "browser_task_result with it later rather than starting it "
+                            "again.") from None
+        left = deadline - time.monotonic()
+        if out["status"] != "running" or left <= 0:
             return out
-        time.sleep(POLL_SECONDS)
+        time.sleep(min(POLL_SECONDS, left))
 
 
 @server.tool(annotations=READ_ONLY)
 def browser_task_result(run_id: str) -> dict[str, Any]:
     """The state and result of a browser_task run: running, done or error."""
-    data = _browser(f"tools/perform-web-task/{run_id}")
+    return _task_result(run_id)
+
+
+def _task_result(run_id: str, deadline: Optional[float] = None) -> dict[str, Any]:
+    data = _browser(f"tools/perform-web-task/{_id(run_id)}", timeout=_timeout(deadline))
     data = data if isinstance(data, dict) else {}
     out = {"run_id": run_id, "status": data.get("status")}
     if "result" in data:
@@ -385,5 +422,5 @@ def browser_task_result(run_id: str) -> dict[str, Any]:
 @server.tool(annotations=WRITE)
 def browser_close(session_id: str) -> dict[str, Any]:
     """End a Scraping Browser session, so it stops using proxy traffic."""
-    _browser(f"sessions/{session_id}", "DELETE")
+    _browser(f"sessions/{_id(session_id)}", "DELETE")
     return {"session_id": session_id, "status": "closed"}
