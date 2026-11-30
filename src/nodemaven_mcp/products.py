@@ -1,0 +1,337 @@
+"""Tools for two more NodeMaven products: the LLM API and the Scraping Browser.
+
+The LLM API asks ChatGPT and Gemini a question from a chosen country and returns the
+rendered answer; it spends account credits and answers 403 until the account has a credit
+pack. The Scraping Browser runs a remote Chrome on NodeMaven's side through the account's
+proxy; its tools spend proxy traffic, so they are off unless
+``NODEMAVEN_MCP_ALLOW_BROWSER=1`` is set.
+
+Neither product is in the ``nodemaven`` SDK, so requests are made here with urllib. Keys and
+tokens stay in this process; error messages carry only the API's own short message.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Literal, Optional
+
+from mcp.server.mcpserver import Image
+from mcp.server.mcpserver.exceptions import ToolError
+
+from .server import READ_ONLY, WRITE, server, state
+
+LLM_BASE_URL = "https://api.nodemaven.com/api/v2/base/llm/"
+BROWSER_BASE_URL = "https://api.browser.nodemaven.com/api/v2/browser/"
+TIMEOUT = 60
+POLL_SECONDS = 5
+MAX_WAIT = 300
+ANSWER_CHARS = 12000
+MAX_SOURCES = 10
+PAGE_CHARS = 20000
+
+Platform = Literal["chatgpt", "gemini"]
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def _message(body: bytes) -> str:
+    """The API's own short reason, from whichever key it used; never the whole body."""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return ""
+    if isinstance(data, dict):
+        for key in ("detail", "error", "message", "reason"):
+            if isinstance(data.get(key), str):
+                return data[key][:300]
+        fields = [f"{k}: {v[0]}" for k, v in data.items()
+                  if isinstance(v, list) and v and isinstance(v[0], str)]
+        if fields:
+            return "; ".join(fields)[:300]
+    return ""
+
+
+def _request(base: str, path: str, auth: dict[str, str], method: str = "GET",
+             body: Optional[dict] = None) -> Any:
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {**auth, "Accept": "application/json", "User-Agent": state.user_agent()}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        raise ApiError(exc.code, _message(exc.read()) or exc.reason) from None
+    except (urllib.error.URLError, OSError) as exc:
+        raise ApiError(0, f"cannot reach the API: {type(exc).__name__}") from None
+    try:
+        return json.loads(raw) if raw else {}
+    except ValueError:
+        raise ApiError(200, "the API answered with something that is not JSON") from None
+
+
+# -- LLM API ------------------------------------------------------------------
+
+
+def _llm(path: str, method: str = "GET", body: Optional[dict] = None) -> Any:
+    key = os.environ.get("NODEMAVEN_APIKEY")
+    if not key:
+        raise ToolError("NODEMAVEN_APIKEY is not set. The LLM API uses the API key from the "
+                        "Profile section of the NodeMaven dashboard.")
+    base = os.environ.get("NODEMAVEN_LLM_BASE_URL", LLM_BASE_URL)
+    try:
+        return _request(base, path, {"Authorization": f"x-api-key {key}"}, method, body)
+    except ApiError as exc:
+        raise ToolError(_llm_reason(exc)) from None
+
+
+def _llm_reason(exc: ApiError) -> str:
+    low = exc.message.lower()
+    if "credit" in low or "purchase" in low:
+        return (f"{exc.message}. The LLM API needs credits: buy a credit pack in the "
+                "NodeMaven dashboard (an account gets 2 free credits a month).")
+    if exc.status in (401, 403) and ("api key" in low or "credentials" in low):
+        return (f"{exc.message}. Check NODEMAVEN_APIKEY: it is the key from the Profile "
+                "section of the NodeMaven dashboard.")
+    if exc.status == 404:
+        return "No such request_id on this account."
+    return f"LLM API error {exc.status}: {exc.message}"
+
+
+def _answers(rows: list) -> list[dict[str, Any]]:
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        item = {k: row[k] for k in ("platform", "status", "question", "country", "region",
+                                    "city") if row.get(k) not in (None, "")}
+        raw = row.get("raw_response") or {}
+        if isinstance(raw, dict) and isinstance(raw.get("text"), str):
+            text = raw["text"]
+            item["answer"] = text[:ANSWER_CHARS]
+            if len(text) > ANSWER_CHARS:
+                item["answer_truncated"] = True
+            sources = [{k: s[k] for k in ("title", "url") if isinstance(s, dict) and s.get(k)}
+                       for s in (raw.get("sources") or [])[:MAX_SOURCES]]
+            item["sources"] = [s for s in sources if s]
+        out.append(item)
+    return out
+
+
+def _results(request_id: str) -> dict[str, Any]:
+    data = _llm(f"results/{request_id}/")
+    answers = _answers(data.get("results") if isinstance(data, dict) else None)
+    pending = sum(1 for a in answers if a.get("status") == "pending")
+    return {"request_id": request_id, "pending": pending, "answers": answers}
+
+
+@server.tool(annotations=READ_ONLY)
+def llm_balance() -> dict[str, Any]:
+    """Credits left for the NodeMaven LLM API (one credit = one question to one platform
+    in one location). Checking also grants this month's free credits."""
+    data = _llm("balance/")
+    return {"balance": data.get("balance") if isinstance(data, dict) else None}
+
+
+@server.tool(annotations=WRITE)
+def ask_llm(
+    question: str,
+    platforms: Optional[list[Platform]] = None,
+    country: str = "us",
+    region: Optional[str] = None,
+    city: Optional[str] = None,
+    wait_seconds: int = 90,
+) -> dict[str, Any]:
+    """Ask ChatGPT and/or Gemini a question as a user in a given country sees it, through
+    the NodeMaven LLM API, and return the answers with their cited sources. Spends one
+    credit per platform (refunded if that answer fails). Most answers take 20-90 seconds;
+    whatever is not ready after wait_seconds comes back as pending, with a request_id for
+    llm_results. platforms defaults to ["chatgpt"]; country is a 2-letter code."""
+    platforms = list(dict.fromkeys(platforms or ["chatgpt"]))
+    if not question.strip():
+        raise ToolError("question is empty")
+    location = {"country": country.strip().lower()}
+    if region:
+        location["region"] = region
+    if city:
+        location["city"] = city
+    data = _llm("submit/", "POST", {"questions": [question], "platforms": platforms,
+                                    "locations": [location]})
+    request_id = data.get("request_id") if isinstance(data, dict) else None
+    if not request_id:
+        raise ToolError("the LLM API accepted the question but returned no request_id")
+    deadline = time.monotonic() + max(0, min(wait_seconds, MAX_WAIT))
+    while True:
+        out = _results(request_id)
+        if not out["pending"] or time.monotonic() >= deadline:
+            return out
+        time.sleep(POLL_SECONDS)
+
+
+@server.tool(annotations=READ_ONLY)
+def llm_results(request_id: str) -> dict[str, Any]:
+    """Answers for an earlier ask_llm call by its request_id; rows still being rendered are
+    marked pending. Does not spend credits."""
+    return _results(request_id)
+
+
+# -- Scraping Browser -----------------------------------------------------------
+
+
+def _require_browser() -> None:
+    if os.environ.get("NODEMAVEN_MCP_ALLOW_BROWSER") != "1":
+        raise ToolError(
+            "Scraping Browser tools are off: each session uses proxy traffic. Set "
+            "NODEMAVEN_MCP_ALLOW_BROWSER=1 in the server's environment to turn them on."
+        )
+
+
+def _browser(path: str, method: str = "GET", body: Optional[dict] = None) -> Any:
+    _require_browser()
+    token = os.environ.get("NODEMAVEN_BROWSER_TOKEN")
+    if not token:
+        raise ToolError("NODEMAVEN_BROWSER_TOKEN is not set. Copy the API token from the "
+                        "Scraping Browser page of the NodeMaven dashboard.")
+    base = os.environ.get("NODEMAVEN_BROWSER_BASE_URL", BROWSER_BASE_URL)
+    try:
+        data = _request(base, path, {"Authorization": f"Bearer {token}"}, method, body)
+    except ApiError as exc:
+        if exc.status == 401:
+            raise ToolError(f"{exc.message or 'unauthorized'}. The Scraping Browser token has "
+                            "expired or is wrong: copy the current one from the dashboard's "
+                            "Scraping Browser page into NODEMAVEN_BROWSER_TOKEN.") from None
+        if exc.status == 404:
+            raise ToolError("No such session (or run) on this account; it may have ended.") \
+                from None
+        raise ToolError(f"Scraping Browser error {exc.status}: {exc.message}") from None
+    return data.get("data") if isinstance(data, dict) and "data" in data else data
+
+
+@server.tool(annotations=WRITE)
+def browser_open(
+    country: Optional[str] = None,
+    region: Optional[str] = None,
+    city: Optional[str] = None,
+    extra_stealth: bool = True,
+) -> dict[str, Any]:
+    """Start a remote Chrome on NodeMaven's Scraping Browser, routed through the account's
+    proxy (optionally from a country/region/city). Returns a session_id for the other
+    browser_* tools and a live_view_url a person can open to watch it. The session uses
+    proxy traffic until browser_close or its idle timeout; close it when done."""
+    _require_browser()
+    _, password = state.credentials()
+    body: dict[str, Any] = {"proxy_password": password, "extra_stealth": extra_stealth}
+    for key, value in (("country", country), ("region", region), ("city", city)):
+        if value:
+            body[key] = value
+    created = _browser("sessions", "POST", body)
+    session_id = created.get("id") if isinstance(created, dict) else None
+    if not session_id:
+        raise ToolError("the Scraping Browser created no session id")
+    out: dict[str, Any] = {"session_id": session_id, "status": created.get("status")}
+    try:
+        conn = _browser(f"sessions/{session_id}/connection")
+        if isinstance(conn, dict) and conn.get("live_view_url"):
+            out["live_view_url"] = conn["live_view_url"]
+    except ToolError:
+        pass
+    return out
+
+
+@server.tool(annotations=WRITE)
+def browser_goto(session_id: str, url: str) -> dict[str, Any]:
+    """Load a URL in a Scraping Browser session's page."""
+    _browser("tools/navigate", "POST", {"session_id": session_id, "url": url})
+    return {"session_id": session_id, "url": url, "status": "ok"}
+
+
+@server.tool(annotations=READ_ONLY)
+def browser_read(session_id: str, format: Literal["text", "html"] = "text",
+                 max_chars: int = PAGE_CHARS) -> dict[str, Any]:
+    """The current page of a Scraping Browser session: its visible text (default) or its
+    full rendered HTML, cut to max_chars."""
+    if format == "html":
+        data = _browser("tools/content", "POST", {"session_id": session_id})
+        content = data.get("content") if isinstance(data, dict) else None
+    else:
+        data = _browser("tools/execute-code", "POST", {
+            "session_id": session_id,
+            "code": "({url: location.href, title: document.title, "
+                    "text: document.body ? document.body.innerText : ''})",
+        })
+        result = data.get("result") if isinstance(data, dict) else None
+        content = result.get("text") if isinstance(result, dict) else None
+    content = content if isinstance(content, str) else ""
+    limit = max(1, min(max_chars, 200000))
+    out: dict[str, Any] = {"session_id": session_id, "format": format,
+                           "content": content[:limit]}
+    if format == "text" and isinstance(result, dict):
+        out.update({k: result[k] for k in ("url", "title") if isinstance(result.get(k), str)})
+    if len(content) > limit:
+        out["truncated"] = True
+    return out
+
+
+@server.tool(annotations=READ_ONLY)
+def browser_screenshot(session_id: str) -> Image:
+    """A PNG screenshot of the current page of a Scraping Browser session."""
+    import base64
+
+    data = _browser("tools/screenshot", "POST", {"session_id": session_id})
+    shot = data.get("screenshot") if isinstance(data, dict) else None
+    if not isinstance(shot, str):
+        raise ToolError("the Scraping Browser returned no screenshot")
+    return Image(data=base64.b64decode(shot), format="png")
+
+
+@server.tool(annotations=WRITE)
+def browser_task(session_id: str, prompt: str, output_schema: Optional[dict] = None,
+                 wait_seconds: int = 120) -> dict[str, Any]:
+    """Give a Scraping Browser session a task in plain English ("find the price of the
+    first product"); NodeMaven's agent navigates, clicks and extracts on its own. With an
+    output_schema (JSON Schema) the result comes back in that shape. Agent steps are
+    billed. Returns the result, or status running and a run_id if it takes longer than
+    wait_seconds (call browser_task_result later)."""
+    body: dict[str, Any] = {"session_id": session_id, "prompt": prompt}
+    if output_schema:
+        body["output_schema"] = output_schema
+    run = _browser("tools/perform-web-task", "POST", body)
+    run_id = run.get("id") if isinstance(run, dict) else None
+    if not run_id:
+        raise ToolError("the Scraping Browser started no task run")
+    deadline = time.monotonic() + max(0, min(wait_seconds, MAX_WAIT))
+    while True:
+        out = browser_task_result(run_id)
+        if out["status"] != "running" or time.monotonic() >= deadline:
+            return out
+        time.sleep(POLL_SECONDS)
+
+
+@server.tool(annotations=READ_ONLY)
+def browser_task_result(run_id: str) -> dict[str, Any]:
+    """The state and result of a browser_task run: running, done or error."""
+    data = _browser(f"tools/perform-web-task/{run_id}")
+    data = data if isinstance(data, dict) else {}
+    out = {"run_id": run_id, "status": data.get("status")}
+    if "result" in data:
+        out["result"] = data["result"]
+    if data.get("error"):
+        out["error"] = str(data["error"])[:300]
+    return out
+
+
+@server.tool(annotations=WRITE)
+def browser_close(session_id: str) -> dict[str, Any]:
+    """End a Scraping Browser session, so it stops using proxy traffic."""
+    _browser(f"sessions/{session_id}", "DELETE")
+    return {"session_id": session_id, "status": "closed"}

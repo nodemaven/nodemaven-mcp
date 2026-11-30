@@ -6,8 +6,9 @@
 An [MCP](https://modelcontextprotocol.io) server for [NodeMaven](https://nodemaven.com)
 residential proxies. It lets an AI assistant build proxy strings with geo-targeting
 and sticky sessions, check that a proxy connects and where it exits, test it against
-a site, look up locations, read traffic usage, and manage sub-users and whitelisted
-IPs.
+a site, look up locations, read traffic usage, manage sub-users and whitelisted
+IPs, ask ChatGPT and Gemini as a user in a given country sees them, and drive a remote
+Chrome on NodeMaven's Scraping Browser.
 
 Read-only by default: the tools that change the account refuse to run until you
 allow writes.
@@ -38,6 +39,34 @@ These change the account and work only with `NODEMAVEN_MCP_ALLOW_WRITE=1`:
 | `delete_sub_user` | Delete a sub-user. |
 | `add_whitelist_ip` | Allow an IP address to use the proxy without a password, with its number of ports and optional targeting. |
 | `remove_whitelist_ip` | Remove an address from the whitelist. |
+
+### LLM API
+
+Asks ChatGPT and Gemini through the NodeMaven LLM API. Each question to each platform
+spends one credit, refunded if that answer fails; an account gets 2 free credits a
+month and needs a credit pack to use the API.
+
+| Tool | What it does |
+|---|---|
+| `ask_llm` | Asks ChatGPT and/or Gemini a question from a chosen country (optionally region and city) and returns the answers with their cited sources. Waits up to 90 seconds by default, then returns a `request_id` for what is not ready yet. |
+| `llm_results` | The answers for an earlier `ask_llm` by its `request_id`. |
+| `llm_balance` | Credits left. |
+
+### Scraping Browser
+
+A remote Chrome on NodeMaven's side, routed through your proxy. Sessions use proxy
+traffic, so these tools work only with `NODEMAVEN_MCP_ALLOW_BROWSER=1` and a
+`NODEMAVEN_BROWSER_TOKEN` from the dashboard's Scraping Browser page.
+
+| Tool | What it does |
+|---|---|
+| `browser_open` | Starts a session, optionally from a country, region or city. Returns its id and a live view link to watch it. |
+| `browser_goto` | Loads a URL. |
+| `browser_read` | The page's visible text, or its full HTML. |
+| `browser_screenshot` | A screenshot of the page. |
+| `browser_task` | A task in plain English ("find the price of the first product"), done by NodeMaven's browser agent; with a JSON schema the result comes back in that shape. |
+| `browser_task_result` | The result of a task that took longer than the wait. |
+| `browser_close` | Ends the session. |
 
 The server has no tools for payments, plans or API keys.
 
@@ -71,6 +100,8 @@ Without `uv`: `pip install nodemaven-mcp` and use `"command": "nodemaven-mcp"`.
 | `NODEMAVEN_LOGIN`, `NODEMAVEN_PASSWORD` | Optional. Proxy credentials to use instead of the account's own, e.g. a sub-user. |
 | `NODEMAVEN_MCP_ALLOW_WRITE` | `1` allows the tools that change the account. Off by default. |
 | `NODEMAVEN_MCP_REVEAL_PASSWORD` | `1` puts real passwords into `proxy_url` and `create_sub_user` output. Off by default. |
+| `NODEMAVEN_MCP_ALLOW_BROWSER` | `1` allows the Scraping Browser tools. Off by default. |
+| `NODEMAVEN_BROWSER_TOKEN` | The token from the dashboard's Scraping Browser page. Needed for the browser tools. It expires; copy the current one when the tools say so. |
 
 ## Credentials
 
@@ -83,6 +114,8 @@ server keeps secrets out of them:
   account email are never returned.
 - `test_proxy_on_site` returns no page content, and removes the proxy password
   from connection errors.
+- `browser_open` returns the session id and live view link, not the session's
+  connection URL, which carries a token.
 
 Requests to the NodeMaven API name this server and its version in `User-Agent`,
 and the name the MCP client gives itself (for example `claude-code`) once it has

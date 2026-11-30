@@ -32,6 +32,17 @@
           "name": "NODEMAVEN_MCP_REVEAL_PASSWORD",
           "description": "Set to 1 to include real proxy passwords in proxy_url and create_sub_user results",
           "isRequired": false
+        },
+        {
+          "name": "NODEMAVEN_MCP_ALLOW_BROWSER",
+          "description": "Set to 1 to allow the Scraping Browser tools (they use proxy traffic)",
+          "isRequired": false
+        },
+        {
+          "name": "NODEMAVEN_BROWSER_TOKEN",
+          "description": "Token from the Scraping Browser page of the NodeMaven dashboard, for the browser tools",
+          "isRequired": false,
+          "isSecret": true
         }
       ]
     }

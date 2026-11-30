@@ -105,9 +105,14 @@ WRITE_TOOLS = {"create_sub_user", "update_sub_user", "reset_sub_user_usage",
                "delete_sub_user", "add_whitelist_ip", "remove_whitelist_ip"}
 
 
+PRODUCT_TOOLS = {"llm_balance", "ask_llm", "llm_results", "browser_open", "browser_goto",
+                 "browser_read", "browser_screenshot", "browser_task", "browser_task_result",
+                 "browser_close"}
+
+
 def test_tools_are_registered():
     names = {t.name for t in asyncio.run(srv.server.list_tools())}
-    assert names == READ_TOOLS | WRITE_TOOLS
+    assert names == READ_TOOLS | WRITE_TOOLS | PRODUCT_TOOLS
 
 
 def test_proxy_url_hides_password_by_default(fake):
