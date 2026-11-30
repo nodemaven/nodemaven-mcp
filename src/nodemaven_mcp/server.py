@@ -92,7 +92,12 @@ server = MCPServer(
         "list_sub_users and list_whitelist_ips for the account. create_sub_user, "
         "update_sub_user, reset_sub_user_usage, delete_sub_user, add_whitelist_ip "
         "and remove_whitelist_ip change the account: confirm with the user before "
-        "calling them. They work only when the server allows writes."
+        "calling them. They work only when the server allows writes. ask_llm asks "
+        "ChatGPT or Gemini a question as seen from a country and spends LLM API "
+        "credits (llm_balance shows them). browser_open starts a remote Chrome "
+        "through the proxy; browser_goto, browser_read, browser_screenshot and "
+        "browser_task drive it, and browser_close ends it - close every session you "
+        "open. Browser tools need NODEMAVEN_BROWSER_TOKEN in the server's environment."
     ),
 )
 
@@ -693,6 +698,10 @@ def remove_whitelist_ip(ip_id: str) -> dict[str, Any]:
     except NodeMavenError as e:
         raise ToolError(str(e)) from e
     return {"removed": ip_id}
+
+
+# Registers the LLM API and Scraping Browser tools on `server`.
+from . import products  # noqa: E402,F401
 
 
 def main() -> None:

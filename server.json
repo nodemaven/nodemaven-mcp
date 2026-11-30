@@ -7,12 +7,12 @@
     "url": "https://github.com/nodemaven/nodemaven-mcp",
     "source": "github"
   },
-  "version": "0.2.3",
+  "version": "0.2.4",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "nodemaven-mcp",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "transport": {
         "type": "stdio"
       },
@@ -32,6 +32,12 @@
           "name": "NODEMAVEN_MCP_REVEAL_PASSWORD",
           "description": "Set to 1 to include real proxy passwords in proxy_url and create_sub_user results",
           "isRequired": false
+        },
+        {
+          "name": "NODEMAVEN_BROWSER_TOKEN",
+          "description": "Token from the Scraping Browser page of the NodeMaven dashboard, for the browser tools",
+          "isRequired": false,
+          "isSecret": true
         }
       ]
     }

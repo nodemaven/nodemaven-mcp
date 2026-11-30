@@ -22,19 +22,21 @@ def test_the_extension_runs_this_version_and_names_its_context_file():
     assert (ROOT / extension["contextFileName"]).is_file()
 
 
-def test_the_api_key_is_a_sensitive_setting_not_an_env_mapping():
+def test_the_secrets_are_sensitive_settings_not_an_env_mapping():
     # Gemini CLI passes an extension only the variables its settings declare, and an `env`
     # mapping of a *KEY* variable expands to an empty string after its redaction.
     extension = _extension()
     (server,) = extension["mcpServers"].values()
     assert "env" not in server
-    (setting,) = extension["settings"]
-    assert setting["envVar"] == "NODEMAVEN_APIKEY" and setting["sensitive"] is True
+    settings = {s["envVar"]: s for s in extension["settings"]}
+    assert set(settings) == {"NODEMAVEN_APIKEY", "NODEMAVEN_BROWSER_TOKEN"}
+    assert all(s["sensitive"] is True for s in settings.values())
 
 
 def test_the_context_file_names_only_tools_the_server_has():
     context = (ROOT / "GEMINI.md").read_text(encoding="utf-8")
-    source = (ROOT / "src" / "nodemaven_mcp" / "server.py").read_text(encoding="utf-8")
+    source = "".join((ROOT / "src" / "nodemaven_mcp" / name).read_text(encoding="utf-8")
+                     for name in ("server.py", "products.py"))
     tools = set(re.findall(r"@server\.tool\([^)]*\)\ndef (\w+)\(", source))
     # Every lowercase identifier in backticks; commands and env variables are not ones.
     named = {n for n in re.findall(r"`([a-z][a-z0-9_]*)`", context)}
