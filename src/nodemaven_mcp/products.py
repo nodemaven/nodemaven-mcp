@@ -255,28 +255,89 @@ def browser_goto(session_id: str, url: str) -> dict[str, Any]:
     return {"session_id": session_id, "url": url, "status": "ok"}
 
 
+def _script_value(data: Any) -> Any:
+    """What a script run with execute-code returned: the documented `result`, a JSON
+    string of it, or a CDP-style `{value: ...}` wrapper."""
+    value = data.get("result") if isinstance(data, dict) else None
+    if isinstance(value, dict) and "value" in value and len(value) <= 3:
+        value = value["value"]
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+    return value
+
+
+def _html_text(html: str) -> tuple[str, str]:
+    """Visible text and title of an HTML page, without scripts and styles."""
+    from html.parser import HTMLParser
+
+    class Text(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.parts: list[str] = []
+            self.title = ""
+            self._skip = 0
+            self._in_title = False
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ("script", "style", "noscript", "template"):
+                self._skip += 1
+            elif tag == "title":
+                self._in_title = True
+            elif tag in ("p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "section"):
+                self.parts.append("\n")
+
+        def handle_endtag(self, tag):
+            if tag in ("script", "style", "noscript", "template") and self._skip:
+                self._skip -= 1
+            elif tag == "title":
+                self._in_title = False
+
+        def handle_data(self, data):
+            if self._in_title:
+                self.title += data
+            elif not self._skip:
+                self.parts.append(data)
+
+    parser = Text()
+    parser.feed(html)
+    lines = (" ".join(line.split()) for line in "".join(parser.parts).splitlines())
+    return "\n".join(line for line in lines if line), " ".join(parser.title.split())
+
+
 @server.tool(annotations=READ_ONLY)
 def browser_read(session_id: str, format: Literal["text", "html"] = "text",
                  max_chars: int = PAGE_CHARS) -> dict[str, Any]:
     """The current page of a Scraping Browser session: its visible text (default) or its
     full rendered HTML, cut to max_chars."""
-    if format == "html":
-        data = _browser("tools/content", "POST", {"session_id": session_id})
-        content = data.get("content") if isinstance(data, dict) else None
-    else:
+    result: Any = None
+    if format == "text":
         data = _browser("tools/execute-code", "POST", {
             "session_id": session_id,
-            "code": "({url: location.href, title: document.title, "
+            "code": "JSON.stringify({url: location.href, title: document.title, "
                     "text: document.body ? document.body.innerText : ''})",
         })
-        result = data.get("result") if isinstance(data, dict) else None
-        content = result.get("text") if isinstance(result, dict) else None
+        result = _script_value(data)
+    content = result.get("text") if isinstance(result, dict) else None
+    if format == "html" or not content:
+        data = _browser("tools/content", "POST", {"session_id": session_id})
+        html = data.get("content") if isinstance(data, dict) else None
+        html = html if isinstance(html, str) else ""
+        if format == "html":
+            content = html
+        else:
+            # The script gave nothing back: read the text out of the rendered HTML.
+            content, title = _html_text(html)
+            result = {**(result if isinstance(result, dict) else {}), "title": title}
     content = content if isinstance(content, str) else ""
     limit = max(1, min(max_chars, 200000))
     out: dict[str, Any] = {"session_id": session_id, "format": format,
                            "content": content[:limit]}
     if format == "text" and isinstance(result, dict):
-        out.update({k: result[k] for k in ("url", "title") if isinstance(result.get(k), str)})
+        out.update({k: result[k] for k in ("url", "title") if isinstance(result.get(k), str)
+                    and result[k]})
     if len(content) > limit:
         out["truncated"] = True
     return out

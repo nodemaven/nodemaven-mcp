@@ -177,6 +177,24 @@ def test_browser_read_returns_text_or_html_cut_to_size(api, monkeypatch):
     assert html["content"].startswith("<html>") and "truncated" not in html
 
 
+def test_browser_read_takes_a_json_string_and_falls_back_to_the_html(api, monkeypatch):
+    monkeypatch.setenv("NODEMAVEN_MCP_ALLOW_BROWSER", "1")
+    api.on("POST", "tools/execute-code",
+           # The live API wraps the value CDP-style: {"type": ..., "value": ...}.
+           (200, {"data": {"result": {"type": "string", "value": json.dumps(
+               {"url": "https://a.example/", "title": "A", "text": "hello"})}}}),
+           (200, {"data": {"result": None}}))
+    api.on("POST", "tools/content", (200, {"data": {"content": (
+        "<html><head><title> Example  Domain </title><style>p{}</style></head><body>"
+        "<h1>Example Domain</h1><script>var x=1</script><p>This  domain is for use.</p>"
+        "</body></html>")}}))
+    first = prod.browser_read("ses_1")
+    assert first["content"] == "hello" and first["title"] == "A"
+    second = prod.browser_read("ses_1")
+    assert second["content"] == "Example Domain\nThis domain is for use."
+    assert second["title"] == "Example Domain"
+
+
 def test_browser_screenshot_is_an_image(api, monkeypatch):
     monkeypatch.setenv("NODEMAVEN_MCP_ALLOW_BROWSER", "1")
     png = b"\x89PNG\r\n\x1a\nfake"
