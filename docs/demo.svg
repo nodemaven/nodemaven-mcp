@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="980" height="382" viewBox="0 0 980 382" role="img" aria-label="nodemaven-mcp tool calls: a Berlin city code, a sticky proxy string, a connection check and a site test">
+<svg xmlns="http://www.w3.org/2000/svg" width="1083" height="382" viewBox="0 0 1083 382" role="img" aria-label="nodemaven-mcp tool calls: a Berlin city code, a sticky proxy string, a connection check and a site test">
 <style>
 text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;font-size:13px;white-space:pre}
 @keyframes k0{0%,3.70%{opacity:0}5.25%,99.5%{opacity:1}100%{opacity:0}}.l0{opacity:0;animation:k0 16.2s linear infinite}
@@ -17,11 +17,11 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',mo
 @keyframes k13{0%,65.43%{opacity:0}66.98%,99.5%{opacity:1}100%{opacity:0}}.l13{opacity:0;animation:k13 16.2s linear infinite}
 @media (prefers-reduced-motion:reduce){text{animation:none!important;opacity:1!important}}
 </style>
-<rect width="980" height="382" rx="10" fill="#0d1117"/>
-<rect width="980" height="34" rx="10" fill="#161b22"/>
-<rect y="24" width="980" height="10" fill="#161b22"/>
+<rect width="1083" height="382" rx="10" fill="#0d1117"/>
+<rect width="1083" height="34" rx="10" fill="#161b22"/>
+<rect y="24" width="1083" height="10" fill="#161b22"/>
 <circle cx="20" cy="17" r="6" fill="#ff5f56"/><circle cx="40" cy="17" r="6" fill="#ffbd2e"/><circle cx="60" cy="17" r="6" fill="#27c93f"/>
-<text x="490.0" y="22" text-anchor="middle" fill="#8b949e">nodemaven-mcp</text>
+<text x="541.5" y="22" text-anchor="middle" fill="#8b949e">nodemaven-mcp</text>
 <text class="l0" x="22" y="66" fill="#e6edf3">&gt; Get me a sticky Berlin proxy and check that idealo.de loads through it</text>
 <text class="l2" x="22" y="108" fill="#79c0ff">● list_locations(kind=&quot;cities&quot;, country_code=&quot;de&quot;, region_code=&quot;berlin&quot;, limit=3)</text>
 <text class="l3" x="22" y="129" fill="#a5d6a7">  ↳ {&quot;code&quot;: &quot;berlin&quot;, &quot;name&quot;: &quot;Berlin&quot;, &quot;availability&quot;: &quot;high&quot;}</text>
