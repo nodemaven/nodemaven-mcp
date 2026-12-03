@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 import time
+import urllib.error
 import urllib.request
 
 from mcp.client.session import ClientSession
@@ -53,8 +54,12 @@ def isp_passwords() -> list:
                                     timeout=30) as r:
             return json.loads(r.read())["payload"]
 
+    try:
+        orders = get("?page_size=100").get("orders") or []
+    except urllib.error.HTTPError:
+        return []  # ISP proxies not enabled for this account; the ISP calls report it
     found = []
-    for order in get("?page_size=100").get("orders") or []:
+    for order in orders:
         if order.get("status") != "processing":
             ips = get(order["order_id"]).get("ips") or {}
             found += [row.get("password") for row in ips.values()]

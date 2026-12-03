@@ -271,24 +271,31 @@ def list_isp_proxies(page: int = 1, search: Optional[str] = None) -> dict[str, A
 
 
 @server.tool(annotations=READ_ONLY)
-def isp_proxy_urls(order_id: str) -> dict[str, Any]:
+def isp_proxy_urls(order_id: str, page: int = 1) -> dict[str, Any]:
     """Proxy URLs for every active IP of an ISP order: each IP is its own proxy with
     its own username and password, and keeps its address. The order decides HTTP or
     SOCKS5 for all of them. Passwords are a placeholder unless the server allows
-    revealing them."""
+    revealing them. Paged from page 1, 100 IPs a page; when next_page is returned,
+    call again with it for the rest."""
+    if page < 1:
+        raise ToolError("page starts at 1")
     protocol, rows = _rows(order_id)
     reveal = srv._reveal_password()
-    return {
+    start = (page - 1) * srv.MAX_ROWS
+    out: dict[str, Any] = {
         "order_id": order_id,
         "protocol": protocol,
         "password_included": reveal,
         "proxies": [
             {"proxy_id": r["proxy_id"], "ip": r["ip"], "port": int(r["port"]),
              "username": r["username"], "url": _url(protocol, r, reveal)}
-            for r in rows[: srv.MAX_ROWS]
+            for r in rows[start : start + srv.MAX_ROWS]
         ],
         "total": len(rows),
     }
+    if start + srv.MAX_ROWS < len(rows):
+        out["next_page"] = page + 1
+    return out
 
 
 @server.tool(annotations=READ_ONLY)

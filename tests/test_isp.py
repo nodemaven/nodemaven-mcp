@@ -55,6 +55,7 @@ def api(monkeypatch):
     monkeypatch.delenv("NODEMAVEN_MCP_REVEAL_PASSWORD", raising=False)
     yield state
     httpd.shutdown()
+    httpd.server_close()
 
 
 def order_routes(api, protocol="socks", ips=None, status="active"):
@@ -122,6 +123,17 @@ def test_urls_reveal_encoded_passwords_when_allowed(api, monkeypatch):
     assert url == "http://u1:" + SECRET_ENCODED + "@127.0.0.1:1080"
 
 
+def test_urls_page_through_large_orders(api):
+    ips = {f"p{i}": {"ip": f"10.0.{i // 250}.{i % 250}", "port": "8080", "username": f"u{i}",
+                     "password": "pw"} for i in range(150)}
+    order_routes(api, ips=ips)
+    first = isp.isp_proxy_urls(ORDER)
+    assert len(first["proxies"]) == 100 and first["next_page"] == 2 and first["total"] == 150
+    second = isp.isp_proxy_urls(ORDER, page=2)
+    assert len(second["proxies"]) == 50 and "next_page" not in second
+    assert len({p["proxy_id"] for p in first["proxies"] + second["proxies"]}) == 150
+
+
 def test_unknown_order_and_unknown_ip_are_tool_errors(api):
     order_routes(api)
     with pytest.raises(ToolError, match="No ISP order"):
@@ -169,7 +181,10 @@ class Socks5(socketserver.BaseRequestHandler):
         s.sendall(b"\x05\x00\x00\x01" + bytes(4) + b"\x00\x00")
         request = b""
         while b"\r\n\r\n" not in request:
-            request += s.recv(1024)
+            chunk = s.recv(1024)
+            if not chunk:
+                return
+            request += chunk
         body = b"127.0.0.1"
         s.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
                   % (len(body), body))
@@ -184,6 +199,7 @@ def socks(monkeypatch):
     monkeypatch.setattr(isp, "EXIT_IP_URL", "http://ip.example.invalid/")
     yield srv_.server_address[1]
     srv_.shutdown()
+    srv_.server_close()
 
 
 def test_check_goes_through_socks5_with_remote_dns(api, socks):
@@ -240,6 +256,7 @@ def test_http_order_goes_through_an_http_proxy(api, monkeypatch):
         (row,) = isp.check_isp_proxy(ORDER)["checked"]
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert row["ok"] is True and row["exit_ip"] == "127.0.0.9" and row["exit_matches"] is False
     assert HttpProxy.seen == [("http://ip.example.invalid/", "Basic dTE6cHc=")]
 

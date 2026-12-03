@@ -55,8 +55,8 @@ order; an order is HTTP or SOCKS5 for all of its IPs.
 | Tool | What it does |
 |---|---|
 | `list_isp_proxies` | The account's ISP orders: status, HTTP or SOCKS5, location, number of IPs and expiry. Searches by IP, note or order id. |
-| `isp_proxy_urls` | A proxy URL for every active IP of an order. |
-| `check_isp_proxy` | Connects through the IPs of an order (or one of them) and returns each one's exit IP and whether it is the proxy's own address. |
+| `isp_proxy_urls` | A proxy URL for every active IP of an order, 100 a page. |
+| `check_isp_proxy` | Connects through one IP of an order, or its first 10, and returns each one's exit IP and whether it is the proxy's own address; `not_checked` counts the rest. |
 | `test_isp_proxy_on_site` | Requests one page of a site through an IP of an order, like `test_proxy_on_site`. |
 | `isp_availability` | Countries where ISP proxies are in stock, with how many IPs. |
 

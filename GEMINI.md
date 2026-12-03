@@ -27,7 +27,8 @@ proxies for scraping and automation.
   them needs `NODEMAVEN_MCP_ALLOW_WRITE=1`. Confirm with the user before any of these.
 - `list_isp_proxies`, `isp_proxy_urls`, `check_isp_proxy`, `test_isp_proxy_on_site`,
   `isp_availability`: ISP proxies, static IPs bought in orders. Each IP has its own
-  username and password; the order decides HTTP or SOCKS5.
+  username and password; the order decides HTTP or SOCKS5. `isp_proxy_urls` masks passwords
+  unless the user enabled them, the same as `proxy_url`.
 - `ask_llm`, `llm_results`, `llm_balance`: ask ChatGPT or Gemini a question from a chosen
   location through the NodeMaven LLM API. Each question to each platform spends one credit;
   check `llm_balance` first.
