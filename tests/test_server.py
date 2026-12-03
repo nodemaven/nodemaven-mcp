@@ -100,7 +100,8 @@ def fake(monkeypatch):
 
 READ_TOOLS = {"proxy_url", "check_proxy", "test_proxy_on_site", "list_locations",
               "account_status", "traffic_stats", "top_domains", "list_sub_users",
-              "list_whitelist_ips"}
+              "list_whitelist_ips", "isp_availability", "list_isp_proxies", "isp_proxy_urls",
+              "check_isp_proxy", "test_isp_proxy_on_site"}
 WRITE_TOOLS = {"create_sub_user", "update_sub_user", "reset_sub_user_usage",
                "delete_sub_user", "add_whitelist_ip", "remove_whitelist_ip"}
 

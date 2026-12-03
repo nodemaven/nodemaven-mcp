@@ -6,7 +6,8 @@ NODEMAVEN_MCP_ALLOW_WRITE=1 it also creates a sub-user and a whitelisted IP
 (SMOKE_WHITELIST_IP, default 192.0.2.10), changes them and deletes them. With
 SMOKE_PRODUCTS=1 (and NODEMAVEN_BROWSER_TOKEN) it also asks the LLM API one question
 and drives one Scraping Browser session end to end. The key and the browser token are
-searched for in every result too.
+searched for in every result too. When the account has ISP orders, the first one is
+listed as URLs, checked and tried on a site, and its proxy passwords are searched for too.
 Run: python tests/live_smoke.py
 """
 
@@ -16,6 +17,7 @@ import os
 import shutil
 import sys
 import time
+import urllib.request
 
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -38,6 +40,37 @@ CALLS = (
     ("test_proxy_on_site", {"url": "https://example.com", "country": "de",
                             "session_id": "smoke1", "ttl": "10m"}),
 )
+
+
+def isp_passwords() -> list:
+    """The proxy passwords of the account's ISP orders, read here so the leak check
+    knows them; never printed."""
+    base = os.environ.get("NODEMAVEN_ISP_BASE_URL", "https://api.nodemaven.com/api/v1/isp/")
+    auth = {"Authorization": f"x-api-key {os.environ['NODEMAVEN_APIKEY']}"}
+
+    def get(path):
+        with urllib.request.urlopen(urllib.request.Request(base + path, headers=auth),
+                                    timeout=30) as r:
+            return json.loads(r.read())["payload"]
+
+    found = []
+    for order in get("?page_size=100").get("orders") or []:
+        if order.get("status") != "processing":
+            ips = get(order["order_id"]).get("ips") or {}
+            found += [row.get("password") for row in ips.values()]
+    return [p for p in found if p]
+
+
+def isp_calls(results: dict) -> list:
+    """Read-only ISP calls; the order ones need an order on the account."""
+    order = lambda: results["list_isp_proxies"]["orders"][0]["order_id"]  # noqa: E731
+    return [
+        ("isp_availability", lambda: {}),
+        ("list_isp_proxies", lambda: {}),
+        ("isp_proxy_urls", lambda: {"order_id": order()}),
+        ("check_isp_proxy", lambda: {"order_id": order()}),
+        ("test_isp_proxy_on_site", lambda: {"order_id": order(), "url": "https://example.com"}),
+    ]
 
 
 def write_calls(results: dict) -> list:
@@ -96,7 +129,8 @@ async def main() -> int:
         return 2
     password = Client().me()["proxy_password"]
     secrets = (password, *(os.environ.get(k) for k in (
-        "NODEMAVEN_PASSWORD", "NODEMAVEN_APIKEY", "NODEMAVEN_BROWSER_TOKEN")))
+        "NODEMAVEN_PASSWORD", "NODEMAVEN_APIKEY", "NODEMAVEN_BROWSER_TOKEN")),
+        *isp_passwords())
     # Without the reveal flag, so no password - the account's or a new sub-user's - is printed.
     env = {k: v for k, v in os.environ.items() if k != "NODEMAVEN_MCP_REVEAL_PASSWORD"}
     params = StdioServerParameters(command=shutil.which("nodemaven-mcp"), env=env)
@@ -106,7 +140,7 @@ async def main() -> int:
         async with ClientSession(read, write) as session:
             await session.initialize()
             results: dict = {}
-            calls = [(n, (lambda a=a: a)) for n, a in CALLS]
+            calls = [(n, (lambda a=a: a)) for n, a in CALLS] + isp_calls(results)
             if os.environ.get("NODEMAVEN_MCP_ALLOW_WRITE") == "1":
                 calls += write_calls(results)
             if products:
@@ -115,7 +149,7 @@ async def main() -> int:
                 for name, make_args in calls:
                     try:
                         args = make_args()
-                    except (KeyError, TypeError):
+                    except (KeyError, TypeError, IndexError):
                         print(f"{name}: skipped, an earlier step failed")
                         failures += name in product_names
                         continue

@@ -36,7 +36,7 @@ def test_the_secrets_are_sensitive_settings_not_an_env_mapping():
 def test_the_context_file_names_only_tools_the_server_has():
     context = (ROOT / "GEMINI.md").read_text(encoding="utf-8")
     source = "".join((ROOT / "src" / "nodemaven_mcp" / name).read_text(encoding="utf-8")
-                     for name in ("server.py", "products.py"))
+                     for name in ("server.py", "products.py", "isp_proxies.py"))
     tools = set(re.findall(r"@server\.tool\([^)]*\)\ndef (\w+)\(", source))
     # Every lowercase identifier in backticks; commands and env variables are not ones.
     named = {n for n in re.findall(r"`([a-z][a-z0-9_]*)`", context)}

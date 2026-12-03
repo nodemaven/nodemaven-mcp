@@ -1,13 +1,13 @@
 {
   "name": "nodemaven",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "NodeMaven residential and mobile proxies: geo-targeted proxy URLs, proxy checks and account usage",
   "contextFileName": "GEMINI.md",
   "mcpServers": {
     "nodemaven": {
       "command": "uvx",
       "args": [
-        "nodemaven-mcp==0.2.4"
+        "nodemaven-mcp==0.2.5"
       ]
     }
   },

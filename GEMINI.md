@@ -1,7 +1,7 @@
 # NodeMaven proxies
 
-This extension connects you to the user's NodeMaven account: residential and mobile proxies
-for scraping and automation.
+This extension connects you to the user's NodeMaven account: residential, mobile and ISP
+proxies for scraping and automation.
 
 ## Setup
 
@@ -25,6 +25,9 @@ for scraping and automation.
 - `account_status`, `traffic_stats`, `top_domains`: traffic left and usage.
 - Sub-users and whitelisted IPs: listing is always allowed; creating, changing and deleting
   them needs `NODEMAVEN_MCP_ALLOW_WRITE=1`. Confirm with the user before any of these.
+- `list_isp_proxies`, `isp_proxy_urls`, `check_isp_proxy`, `test_isp_proxy_on_site`,
+  `isp_availability`: ISP proxies, static IPs bought in orders. Each IP has its own
+  username and password; the order decides HTTP or SOCKS5.
 - `ask_llm`, `llm_results`, `llm_balance`: ask ChatGPT or Gemini a question from a chosen
   location through the NodeMaven LLM API. Each question to each platform spends one credit;
   check `llm_balance` first.
