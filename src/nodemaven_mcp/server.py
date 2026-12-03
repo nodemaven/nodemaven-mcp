@@ -1,4 +1,4 @@
-"""MCP server for NodeMaven residential proxies.
+"""MCP server for NodeMaven residential, mobile and ISP proxies.
 
 It builds proxy strings, checks them, tests them against a site, and reads
 locations, usage, statistics, sub-users and whitelisted IPs from the NodeMaven
@@ -97,7 +97,11 @@ server = MCPServer(
         "credits (llm_balance shows them). browser_open starts a remote Chrome "
         "through the proxy; browser_goto, browser_read, browser_screenshot and "
         "browser_task drive it, and browser_close ends it - close every session you "
-        "open. Browser tools need NODEMAVEN_BROWSER_TOKEN in the server's environment."
+        "open. Browser tools need NODEMAVEN_BROWSER_TOKEN in the server's environment. "
+        "ISP proxies are static IPs bought in orders: list_isp_proxies shows the orders, "
+        "isp_proxy_urls gives a proxy URL per IP, check_isp_proxy and "
+        "test_isp_proxy_on_site test them, and isp_availability shows where they are "
+        "in stock."
     ),
 )
 
@@ -344,6 +348,11 @@ def _fetch_through(proxy_url: str, url: str) -> tuple[int, str, bytes]:
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}), _ThroughProxy(proxy_url), _HttpRedirectsOnly
     )
+    return _get(opener, url)
+
+
+def _get(opener: urllib.request.OpenerDirector, url: str) -> tuple[int, str, bytes]:
+    """One GET as a browser would send it; the status, final URL and at most 2 MB."""
     request = urllib.request.Request(url, headers={
         "User-Agent": SITE_USER_AGENT,
         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
@@ -700,8 +709,9 @@ def remove_whitelist_ip(ip_id: str) -> dict[str, Any]:
     return {"removed": ip_id}
 
 
-# Registers the LLM API and Scraping Browser tools on `server`.
+# Registers the LLM API, Scraping Browser and ISP proxy tools on `server`.
 from . import products  # noqa: E402,F401
+from . import isp_proxies  # noqa: E402,F401
 
 
 def main() -> None:

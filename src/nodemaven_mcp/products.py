@@ -50,7 +50,7 @@ def _message(body: bytes) -> str:
     except ValueError:
         return ""
     if isinstance(data, dict):
-        for key in ("detail", "error", "message", "reason"):
+        for key in ("detail", "error", "message", "reason", "description"):
             if isinstance(data.get(key), str):
                 return data[key][:300]
         fields = [f"{k}: {v[0]}" for k, v in data.items()

@@ -8,10 +8,10 @@
 *Real tool calls; the account login and the exit IP are masked.*
 
 An [MCP](https://modelcontextprotocol.io) server for [NodeMaven](https://nodemaven.com)
-residential proxies. It lets an AI assistant build proxy strings with geo-targeting
-and sticky sessions, check that a proxy connects and where it exits, test it against
-a site, look up locations, read traffic usage, manage sub-users and whitelisted
-IPs, ask ChatGPT and Gemini as a user in a given country sees them, and drive a remote
+residential, mobile and ISP proxies. It lets an AI assistant build proxy strings with
+geo-targeting and sticky sessions, check that a proxy connects and where it exits, test
+it against a site, connect the static IPs of ISP proxy orders, look up locations, read
+traffic usage, manage sub-users and whitelisted IPs, ask ChatGPT and Gemini as a user in a given country sees them, and drive a remote
 Chrome on NodeMaven's Scraping Browser.
 
 The tools that change the account (sub-users, whitelisted IPs) refuse to run until you
@@ -45,6 +45,20 @@ These change the account and work only with `NODEMAVEN_MCP_ALLOW_WRITE=1`:
 | `delete_sub_user` | Delete a sub-user. |
 | `add_whitelist_ip` | Allow an IP address to use the proxy without a password, with its number of ports and optional targeting. |
 | `remove_whitelist_ip` | Remove an address from the whitelist. |
+
+### ISP proxies
+
+ISP proxies are static IPs bought in orders on the dashboard's ISP page. Each IP is its
+own proxy with its own username and password, and keeps its address for the whole
+order; an order is HTTP or SOCKS5 for all of its IPs.
+
+| Tool | What it does |
+|---|---|
+| `list_isp_proxies` | The account's ISP orders: status, HTTP or SOCKS5, location, number of IPs and expiry. Searches by IP, note or order id. |
+| `isp_proxy_urls` | A proxy URL for every active IP of an order, 100 a page. |
+| `check_isp_proxy` | Connects through one IP of an order, or its first 10, and returns each one's exit IP and whether it is the proxy's own address; `not_checked` counts the rest. |
+| `test_isp_proxy_on_site` | Requests one page of a site through an IP of an order, like `test_proxy_on_site`. |
+| `isp_availability` | Countries where ISP proxies are in stock, with how many IPs. |
 
 ### LLM API
 
@@ -105,7 +119,7 @@ Without `uv`: `pip install nodemaven-mcp` and use `"command": "nodemaven-mcp"`.
 | `NODEMAVEN_APIKEY` | Required. |
 | `NODEMAVEN_LOGIN`, `NODEMAVEN_PASSWORD` | Optional. Proxy credentials to use instead of the account's own, e.g. a sub-user. |
 | `NODEMAVEN_MCP_ALLOW_WRITE` | `1` allows the tools that change the account. Off by default. |
-| `NODEMAVEN_MCP_REVEAL_PASSWORD` | `1` puts real passwords into `proxy_url` and `create_sub_user` output. Off by default. |
+| `NODEMAVEN_MCP_REVEAL_PASSWORD` | `1` puts real passwords into `proxy_url`, `isp_proxy_urls` and `create_sub_user` output. Off by default. |
 | `NODEMAVEN_BROWSER_TOKEN` | The token from the dashboard's Scraping Browser page. Needed for the browser tools. It is valid for 30 days; copy the current one when the tools say so. |
 
 ## Credentials
@@ -113,12 +127,12 @@ Without `uv`: `pip install nodemaven-mcp` and use `"command": "nodemaven-mcp"`.
 Tool results go into the model's context and usually into the chat history, so the
 server keeps secrets out of them:
 
-- `proxy_url` and `create_sub_user` return the password as `<PROXY_PASSWORD>`
-  unless `NODEMAVEN_MCP_REVEAL_PASSWORD=1` is set.
+- `proxy_url`, `isp_proxy_urls` and `create_sub_user` return passwords as
+  `<PROXY_PASSWORD>` unless `NODEMAVEN_MCP_REVEAL_PASSWORD=1` is set.
 - API responses are reduced to a fixed list of fields; proxy passwords and the
   account email are never returned.
-- `test_proxy_on_site` returns no page content, and removes the proxy password
-  from connection errors.
+- `test_proxy_on_site` and `test_isp_proxy_on_site` return no page content, and
+  remove proxy passwords from connection errors.
 - `browser_open` returns the session id and live view link, not the session's
   connection URL, which carries a token.
 
