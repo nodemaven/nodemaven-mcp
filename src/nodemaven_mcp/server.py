@@ -715,6 +715,13 @@ from . import isp_proxies  # noqa: E402,F401
 
 
 def main() -> None:
+    import sys
+
+    if sys.argv[1:2] == ["remote"]:
+        from . import remote
+
+        remote.main(sys.argv[2:])
+        return
     server.run("stdio")
 
 
