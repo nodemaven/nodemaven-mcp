@@ -142,6 +142,37 @@ given one. Where the SDK's transport cannot be wrapped, the SDK's own
 `User-Agent` is sent unchanged. Nothing else about the client or the
 conversation is sent.
 
+## Remote mode
+
+`nodemaven-mcp remote` serves the LLM API tools (`llm_balance`, `ask_llm`,
+`llm_results`) over streamable HTTP, for clients that connect to a hosted server
+instead of starting one:
+
+```bash
+nodemaven-mcp remote --host 0.0.0.0 --port 8000 --allowed-host mcp.example.com
+```
+
+- Each request brings the caller's own API key in its `Authorization` header, as
+  `x-api-key <key>` or `Bearer <key>`. The key is used for that request only; it is
+  not stored or logged.
+- The server's own `NODEMAVEN_APIKEY` is never used in this mode, so a request
+  without a key gets an error and spends nothing.
+- The proxy, account, ISP and Scraping Browser tools are not served remotely.
+- Stateless JSON responses: several copies can run behind a load balancer.
+  `GET /health` answers `{"status": "ok"}`. Put it behind HTTPS.
+- `--allowed-host` (repeatable) turns on Host and Origin checks for the public
+  name; `--path` changes the endpoint, `/mcp` by default.
+
+A client config for it:
+
+```json
+{
+  "type": "http",
+  "url": "https://mcp.example.com/mcp",
+  "headers": { "Authorization": "x-api-key YOUR_API_KEY" }
+}
+```
+
 ## Development
 
 ```bash

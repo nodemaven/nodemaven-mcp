@@ -16,6 +16,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+from contextvars import ContextVar
 from typing import Any, Literal, Optional
 from urllib.parse import quote
 
@@ -95,12 +96,37 @@ def _timeout(deadline: Optional[float]) -> float:
     return max(5.0, min(TIMEOUT, deadline - time.monotonic()))
 
 
-def _llm(path: str, method: str = "GET", body: Optional[dict] = None,
-         timeout: float = TIMEOUT) -> Any:
+#: The caller's own API key, set for each request by the remote (HTTP) server. While it
+#: is set, NODEMAVEN_APIKEY is never read: a request without a key must not spend the
+#: credits of whoever runs the server.
+REQUEST_KEY: ContextVar[Optional[str]] = ContextVar("nodemaven_request_key", default=None)
+#: True while the remote server handles a request.
+REMOTE: ContextVar[bool] = ContextVar("nodemaven_remote", default=False)
+
+
+def _key_name() -> str:
+    """How an error names the key: the header in remote mode, the variable otherwise."""
+    return "the API key in the Authorization header" if REMOTE.get() else "NODEMAVEN_APIKEY"
+
+
+def _llm_key() -> str:
+    if REMOTE.get():
+        key = REQUEST_KEY.get()
+        if not key:
+            raise ToolError("No API key: send it as 'Authorization: x-api-key <key>' (or "
+                            "Bearer <key>). It is the key from the Profile section of the "
+                            "NodeMaven dashboard.")
+        return key
     key = os.environ.get("NODEMAVEN_APIKEY")
     if not key:
         raise ToolError("NODEMAVEN_APIKEY is not set. The LLM API uses the API key from the "
                         "Profile section of the NodeMaven dashboard.")
+    return key
+
+
+def _llm(path: str, method: str = "GET", body: Optional[dict] = None,
+         timeout: float = TIMEOUT) -> Any:
+    key = _llm_key()
     base = os.environ.get("NODEMAVEN_LLM_BASE_URL", LLM_BASE_URL)
     try:
         return _request(base, path, {"Authorization": f"x-api-key {key}"}, method, body,
@@ -116,7 +142,7 @@ def _llm_reason(exc: ApiError, results: bool = False) -> str:
                 "pack bought in the NodeMaven dashboard, which also unlocks 2 free credits "
                 "a month.")
     if exc.status in (401, 403) and ("api key" in low or "credentials" in low):
-        return (f"{exc.message}. Check NODEMAVEN_APIKEY: it is the key from the Profile "
+        return (f"{exc.message}. Check {_key_name()}: it is the key from the Profile "
                 "section of the NodeMaven dashboard.")
     if exc.status == 404 and results:
         return "No such request_id on this account."
