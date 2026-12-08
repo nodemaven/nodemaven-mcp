@@ -132,6 +132,8 @@ def _llm(path: str, method: str = "GET", body: Optional[dict] = None,
         return _request(base, path, {"Authorization": f"x-api-key {key}"}, method, body,
                         timeout)
     except ApiError as exc:
+        # An auth error may quote the key it refused; it must not reach the client.
+        exc.message = exc.message.replace(key, "<API_KEY>")
         raise ToolError(_llm_reason(exc, results=path.startswith("results/"))) from None
 
 

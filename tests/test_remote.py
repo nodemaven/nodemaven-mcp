@@ -93,6 +93,7 @@ def test_key_not_echoed_and_error_names_the_header(api, mcp_url):  # noqa: F811
     assert result["isError"] is True
     assert "Authorization header" in text(result)
     assert "NODEMAVEN_APIKEY" not in text(result)
+    assert OTHER_KEY not in json.dumps(result)
 
 
 def test_ask_llm_over_http(api, mcp_url, monkeypatch):  # noqa: F811
@@ -127,7 +128,9 @@ def test_allowed_host_refuses_other_hosts(api):  # noqa: F811
         port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
+    deadline = time.monotonic() + 10
     while not server.started:
+        assert time.monotonic() < deadline, "server did not start"
         time.sleep(0.05)
     try:
         with pytest.raises(urllib.error.HTTPError) as err:
@@ -138,13 +141,34 @@ def test_allowed_host_refuses_other_hosts(api):  # noqa: F811
         thread.join(5)
 
 
-def test_parallel_requests_keep_their_keys(api, mcp_url):  # noqa: F811
+def test_parallel_requests_keep_their_keys(mcp_url, monkeypatch):
+    """Overlapping calls with different keys: each caller gets the answer for its own key."""
     from concurrent.futures import ThreadPoolExecutor
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    api.on("GET", "balance/", (200, {"balance": 1}))
-    keys = [f"key-{i}" for i in range(12)]
-    with ThreadPoolExecutor(6) as pool:
-        results = list(pool.map(lambda k: call(mcp_url, "llm_balance", auth=f"x-api-key {k}"),
-                                keys))
-    assert all(r["isError"] is False for r in results)
-    assert sorted(r["auth"] for r in api.requests) == sorted(f"x-api-key {k}" for k in keys)
+    class Echo(BaseHTTPRequestHandler):
+        def do_GET(self):
+            time.sleep(0.2)  # keep the calls in flight together
+            n = int(self.headers["Authorization"].rsplit("-", 1)[1])
+            raw = json.dumps({"balance": n}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, *args):
+            pass
+
+    echo = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+    threading.Thread(target=echo.serve_forever, daemon=True).start()
+    monkeypatch.setenv("NODEMAVEN_LLM_BASE_URL", f"http://127.0.0.1:{echo.server_port}/llm/")
+    try:
+        with ThreadPoolExecutor(12) as pool:
+            balances = list(pool.map(
+                lambda n: call(mcp_url, "llm_balance", auth=f"x-api-key key-{n}")
+                ["structuredContent"]["balance"], range(12)))
+    finally:
+        echo.shutdown()
+        echo.server_close()
+    assert balances == list(range(12))
