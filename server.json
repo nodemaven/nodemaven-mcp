@@ -7,12 +7,12 @@
     "url": "https://github.com/nodemaven/nodemaven-mcp",
     "source": "github"
   },
-  "version": "0.2.6",
+  "version": "0.2.7",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "nodemaven-mcp",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "transport": {
         "type": "stdio"
       },

@@ -32,6 +32,8 @@ CALLS = (
     ("proxy_url", {"country": "us", "session_id": "smoke1", "ttl": "10m"}),
     ("check_proxy", {"country": "us"}),
     ("check_proxy", {"country": "us", "session_id": "smoke1", "ttl": "10m"}),
+    ("check_proxy_os", {"country": "us", "session_id": "smoke1", "ttl": "10m"}),
+    ("find_proxy_by_os", {"os": "windows", "max_tries": 8}),
     ("traffic_stats", {}),
     ("top_domains", {"limit": 3}),
     ("list_sub_users", {}),
@@ -123,6 +125,13 @@ def describe(result) -> object:
             for c in result.content]
 
 
+def os_check_failed(name: str, payload) -> bool:
+    """The exit OS tools report a failed check as data; no match is not a failure."""
+    if name == "check_proxy_os":
+        return not payload["ok"]
+    return name == "find_proxy_by_os" and set(payload["seen"]) <= {"failed"}
+
+
 async def main() -> int:
     if not os.environ.get("NODEMAVEN_APIKEY"):
         print("set NODEMAVEN_APIKEY first")
@@ -140,7 +149,7 @@ async def main() -> int:
     env = {k: v for k, v in os.environ.items() if k != "NODEMAVEN_MCP_REVEAL_PASSWORD"}
     params = StdioServerParameters(command=shutil.which("nodemaven-mcp"), env=env)
     leaks = failures = 0
-    product_names = {n for n, _ in product_calls({})}
+    product_names = {n for n, _ in product_calls({})} | {"check_proxy_os", "find_proxy_by_os"}
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
@@ -164,6 +173,7 @@ async def main() -> int:
                         failures += name in product_names
                     else:
                         results[name] = payload
+                        failures += os_check_failed(name, payload)
                     text = json.dumps(payload)
                     if any(s and s in text for s in secrets):
                         leaks += 1
@@ -190,7 +200,7 @@ async def main() -> int:
                               "step; it ends at its idle timeout")
                     else:
                         print("browser_close: closed the session after a failed step")
-    print("LEAKS:", leaks, "FAILED PRODUCT CALLS:", failures)
+    print("LEAKS:", leaks, "FAILED CALLS:", failures)
     return 1 if leaks or failures else 0
 
 

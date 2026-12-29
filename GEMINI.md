@@ -21,6 +21,9 @@ proxies for scraping and automation.
 - `check_proxy`: whether the proxy connects, with the exit IP and the time it took.
 - `test_proxy_on_site`: whether a target site answers through the proxy: status, final URL,
   size, time, and a block reason when the page looks like a block or a challenge.
+- `check_proxy_os`: which operating system a site sees behind the exit IP, estimated from the
+  TCP connection. `find_proxy_by_os`: a sticky session that looks like Windows or
+  Linux/Android; it can end without a match.
 - `list_locations`: countries, regions, cities and ISPs available for targeting.
 - `account_status`, `traffic_stats`, `top_domains`: traffic left and usage.
 - Sub-users and whitelisted IPs: listing is always allowed; creating, changing and deleting

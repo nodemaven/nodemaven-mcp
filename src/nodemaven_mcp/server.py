@@ -87,7 +87,9 @@ server = MCPServer(
         "Tools for NodeMaven residential proxies. Use proxy_url to get a proxy "
         "string with country/region/city/ISP targeting and sticky sessions, "
         "check_proxy to confirm it connects and see the exit IP, test_proxy_on_site "
-        "to see whether a site answers through the proxy, list_locations to find "
+        "to see whether a site answers through the proxy, check_proxy_os to see which "
+        "operating system the exit looks like, find_proxy_by_os to get a sticky session "
+        "that looks like Windows or Linux/Android, list_locations to find "
         "valid location codes, and account_status, traffic_stats, top_domains, "
         "list_sub_users and list_whitelist_ips for the account. create_sub_user, "
         "update_sub_user, reset_sub_user_usage, delete_sub_user, add_whitelist_ip "
@@ -709,7 +711,8 @@ def remove_whitelist_ip(ip_id: str) -> dict[str, Any]:
     return {"removed": ip_id}
 
 
-# Registers the LLM API, Scraping Browser and ISP proxy tools on `server`.
+# Registers the exit system, LLM API, Scraping Browser and ISP proxy tools on `server`.
+from . import exit_os  # noqa: E402,F401
 from . import products  # noqa: E402,F401
 from . import isp_proxies  # noqa: E402,F401
 
