@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from contextvars import ContextVar
 from typing import Any, Literal, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from mcp.server.mcpserver import Image
 from mcp.server.mcpserver.exceptions import ToolError
@@ -33,6 +33,7 @@ MAX_WAIT = 300
 ANSWER_CHARS = 12000
 MAX_SOURCES = 10
 PAGE_CHARS = 20000
+MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 
 Platform = Literal["chatgpt", "gemini"]
 
@@ -61,6 +62,44 @@ def _message(body: bytes) -> str:
     return ""
 
 
+def _origin(url: str) -> tuple[str, str, Optional[int]]:
+    """The (scheme, host, port) an Authorization header is scoped to."""
+    parts = urlsplit(url)
+    try:
+        port = parts.port
+    except ValueError:  # a malformed port in a redirect target
+        port = -1
+    return parts.scheme.lower(), (parts.hostname or "").lower(), port
+
+
+class _ApiRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follows http(s) redirects, but drops Authorization on an origin change.
+
+    urllib's default handler copies every header to the redirected request, so a
+    cross-host redirect -- or an https-to-http downgrade -- would send the API
+    key or token to the new host in the clear. Same-origin redirects keep it.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        if urlsplit(newurl).scheme not in ("http", "https"):
+            return None
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None and _origin(req.full_url) != _origin(newurl):
+            for store in (redirected.headers, redirected.unredirected_hdrs):
+                for name in [k for k in store if k.lower() == "authorization"]:
+                    del store[name]
+        return redirected
+
+
+def _read_body(resp: Any) -> bytes:
+    """The whole answer, refused past MAX_RESPONSE_BYTES so a broken or hostile
+    upstream cannot exhaust memory; screenshots are the largest legit answers."""
+    raw = resp.read(MAX_RESPONSE_BYTES + 1)
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ApiError(0, "the API answered with an unexpectedly large response")
+    return raw
+
+
 def _request(base: str, path: str, auth: dict[str, str], method: str = "GET",
              body: Optional[dict] = None, timeout: float = TIMEOUT) -> Any:
     data = json.dumps(body).encode() if body is not None else None
@@ -69,10 +108,12 @@ def _request(base: str, path: str, auth: dict[str, str], method: str = "GET",
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read()
+        opener = urllib.request.build_opener(_ApiRedirectHandler)
+        with opener.open(req, timeout=timeout) as resp:
+            raw = _read_body(resp)
     except urllib.error.HTTPError as exc:
-        raise ApiError(exc.code, _message(exc.read()) or exc.reason) from None
+        raise ApiError(exc.code,
+                       _message(exc.read(MAX_RESPONSE_BYTES + 1)) or exc.reason) from None
     except (urllib.error.URLError, OSError) as exc:
         raise ApiError(0, f"cannot reach the API: {type(exc).__name__}") from None
     try:

@@ -1,6 +1,7 @@
 import base64
 import json
 import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -263,3 +264,75 @@ def test_a_404_outside_results_keeps_the_api_message(api):
     with pytest.raises(ToolError) as exc:
         prod.llm_balance()
     assert "request_id" not in str(exc.value) and "Not found" in str(exc.value)
+
+
+def _local_server(respond):
+    """A local HTTP server answering every GET with respond(handler)."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            respond(self)
+
+        def log_message(self, *args):
+            pass
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, f"http://127.0.0.1:{httpd.server_port}"
+
+
+def test_a_redirect_to_another_origin_does_not_carry_the_authorization_header():
+    seen = []
+
+    def target(handler):
+        seen.append(handler.headers.get("Authorization"))
+        body = b'{"ok": true}'
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+
+    target_httpd, target_base = _local_server(target)
+
+    def redirect(handler):
+        seen.append(handler.headers.get("Authorization"))
+        handler.send_response(302)
+        handler.send_header("Location", target_base + "/elsewhere")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    source_httpd, source_base = _local_server(redirect)
+    try:
+        out = prod._request(source_base + "/", "balance/",
+                            {"Authorization": f"x-api-key {KEY}"})
+    finally:
+        source_httpd.shutdown()
+        target_httpd.shutdown()
+    assert out == {"ok": True}
+    assert seen == [f"x-api-key {KEY}", None]
+
+
+def test_the_redirect_handler_keeps_authorization_only_on_the_same_origin():
+    handler = prod._ApiRedirectHandler()
+    req = urllib.request.Request(
+        "https://api.example.com/balance/",
+        headers={"Authorization": f"x-api-key {KEY}"})
+    same = handler.redirect_request(req, None, 302, "Found", {},
+                                    "https://api.example.com/balance")
+    assert same.get_header("Authorization") == f"x-api-key {KEY}"
+    for newurl in ("http://api.example.com/balance/",  # https-to-http downgrade
+                   "https://other.example.com/balance/",
+                   "https://api.example.com:8443/balance/"):
+        redirected = handler.redirect_request(req, None, 302, "Found", {}, newurl)
+        assert redirected.get_header("Authorization") is None
+    assert handler.redirect_request(req, None, 302, "Found", {},
+                                    "file:///etc/passwd") is None
+
+
+def test_an_oversized_api_response_is_refused(api, monkeypatch):
+    monkeypatch.setattr(prod, "MAX_RESPONSE_BYTES", 16)
+    api.on("GET", "balance/", (200, {"balance": "x" * 100}))
+    with pytest.raises(ToolError) as exc:
+        prod.llm_balance()
+    assert "unexpectedly large" in str(exc.value)
+    _no_secret(str(exc.value))
