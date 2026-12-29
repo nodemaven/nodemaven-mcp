@@ -81,8 +81,18 @@ BLOCK_MARKERS = (
     ("are you a robot", "robot check"),
 )
 
+
+def _version() -> str:
+    """The installed version, or an empty string when run without installing."""
+    try:
+        return version("nodemaven-mcp")
+    except PackageNotFoundError:
+        return ""
+
+
 server = MCPServer(
     name="nodemaven",
+    version=_version(),
     instructions=(
         "Tools for NodeMaven residential proxies. Use proxy_url to get a proxy "
         "string with country/region/city/ISP targeting and sticky sessions, "
@@ -117,10 +127,8 @@ def _client_token(value: object) -> Optional[str]:
 
 
 def _product() -> str:
-    try:
-        return f"nodemaven-mcp/{version('nodemaven-mcp')}"
-    except PackageNotFoundError:
-        return "nodemaven-mcp"
+    installed = _version()
+    return f"nodemaven-mcp/{installed}" if installed else "nodemaven-mcp"
 
 
 class _State:

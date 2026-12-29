@@ -6,6 +6,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from importlib.metadata import version
 
 import pytest
 import uvicorn
@@ -67,6 +68,14 @@ def test_api_key_header_forms():
 def test_lists_only_llm_tools_without_a_key(mcp_url):
     tools = rpc(mcp_url, "tools/list")["result"]["tools"]
     assert sorted(t["name"] for t in tools) == ["ask_llm", "llm_balance", "llm_results"]
+
+
+def test_names_its_version(mcp_url):
+    info = rpc(mcp_url, "initialize", {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "test", "version": "0"}})["result"]["serverInfo"]
+    assert info["name"] == "nodemaven-llm"
+    assert info["version"] == version("nodemaven-mcp")
 
 
 def test_each_request_uses_its_own_key(api, mcp_url):  # noqa: F811

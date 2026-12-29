@@ -1,7 +1,7 @@
-# Publishes server.json to the MCP Registry after the PyPI upload succeeds.
-# The registry checks the PyPI package for its mcp-name line, so this has to
-# run after publish.yml. GitHub OIDC grants the io.github.nodemaven namespace;
-# no secret is stored.
+# Publishes server.json (the package) and server-llm.json (the hosted server) to the
+# MCP Registry after the PyPI upload succeeds. The registry checks the PyPI package for its
+# mcp-name line, so this has to run after publish.yml. GitHub OIDC grants the
+# io.github.nodemaven namespace; no secret is stored.
 name: registry
 
 on:
@@ -30,6 +30,11 @@ jobs:
           curl -fsSL -o publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/${PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
           echo "${PUBLISHER_SHA256}  publisher.tar.gz" | sha256sum -c -
           tar xzf publisher.tar.gz mcp-publisher
-      - run: ./mcp-publisher validate
-      - run: ./mcp-publisher login github-oidc
-      - run: ./mcp-publisher publish
+      - run: ./mcp-publisher validate server.json
+      - run: ./mcp-publisher validate server-llm.json
+      - id: login
+        run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish server.json
+      # Runs even if the step above failed: on a re-run the registry refuses a version it has.
+      - if: ${{ !cancelled() && steps.login.outcome == 'success' }}
+        run: ./mcp-publisher publish server-llm.json
