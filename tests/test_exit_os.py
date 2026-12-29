@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
@@ -73,6 +74,7 @@ def test_check_reads_the_packet_of_the_given_session(exits, wrap):
 
 @pytest.mark.parametrize("got", [
     (503, "", b""), (200, "", b"<html>"), (200, "", b"[]"), (200, "", b"{}"),
+    (200, "", b'{"tcp_syn": {"ttl": 1e999, "options": []}}'),
 ])
 def test_check_reports_an_answer_it_cannot_read(exits, got):
     exits[0].append(got)
@@ -92,9 +94,10 @@ def test_the_check_service_can_be_replaced(exits, monkeypatch):
     monkeypatch.setenv("NODEMAVEN_MCP_OS_CHECK_URL", "https://check.example/tcp")
     exit_os.check_proxy_os()
     assert asked[0][1] == "https://check.example/tcp"
-    monkeypatch.setenv("NODEMAVEN_MCP_OS_CHECK_URL", "file:///etc/passwd")
-    with pytest.raises(ToolError, match="http or https"):
-        exit_os.check_proxy_os()
+    for wrong in ("file:///etc/passwd", "https://", "http://[::1"):
+        monkeypatch.setenv("NODEMAVEN_MCP_OS_CHECK_URL", wrong)
+        with pytest.raises(ToolError, match="http or https"):
+            exit_os.check_proxy_os()
 
 
 def test_find_returns_the_session_that_matched_with_its_targeting(exits):
@@ -124,7 +127,8 @@ def test_find_stops_at_the_limit(exits):
 def test_find_stops_when_time_is_up(exits, monkeypatch):
     exits[0].append(answer(ANDROID))
     monkeypatch.setattr(exit_os, "SEARCH_SECONDS", 0)
-    assert exit_os.find_proxy_by_os("windows")["tries"] == 0
+    out = exit_os.find_proxy_by_os("windows")
+    assert out["tries"] == 0 and "in time" in out["last_error"]
 
 
 def test_find_gives_up_when_nothing_can_be_read(exits):
@@ -138,4 +142,38 @@ def test_find_checks_several_sessions_at_once(exits, monkeypatch):
     monkeypatch.setattr(exit_os, "PARALLEL", 4)
     exits[0].append(answer(WINDOWS))
     out = exit_os.find_proxy_by_os("windows", max_tries=6)
-    assert out["found"] is True and out["tries"] == 4
+    assert out["found"] is True and 1 <= out["tries"] <= 4
+
+
+def stall_first(monkeypatch, release, then):
+    """The first session hangs until release; the others answer with `then`."""
+    first = threading.Lock()
+
+    def fetch(proxy_url, url):
+        if first.acquire(blocking=False):
+            release.wait(10)
+        return answer(then)
+
+    monkeypatch.setattr(srv, "_fetch_through", fetch)
+    monkeypatch.setattr(exit_os, "PARALLEL", 2)
+
+
+def test_a_stalled_session_does_not_hold_a_match_back(exits, monkeypatch):
+    release = threading.Event()
+    stall_first(monkeypatch, release, WINDOWS)
+    started = time.monotonic()
+    out = exit_os.find_proxy_by_os("windows")
+    took = time.monotonic() - started
+    release.set()
+    assert out["found"] is True and out["tries"] == 1 and took < 5
+
+
+def test_a_stalled_session_does_not_outlast_the_time_limit(exits, monkeypatch):
+    release = threading.Event()
+    stall_first(monkeypatch, release, ANDROID)
+    monkeypatch.setattr(exit_os, "SEARCH_SECONDS", 0.5)
+    started = time.monotonic()
+    out = exit_os.find_proxy_by_os("windows", max_tries=3)
+    took = time.monotonic() - started
+    release.set()
+    assert out["found"] is False and out["seen"] == {"linux_or_android": 2} and took < 5

@@ -136,9 +136,9 @@ server keeps secrets out of them:
   account email are never returned.
 - `test_proxy_on_site` and `test_isp_proxy_on_site` return no page content, and
   remove proxy passwords from connection errors.
-- `check_proxy_os` and `find_proxy_by_os` send their requests to `tls.peet.ws`, a
-  third-party service, through the proxy: it sees the exit IP, not yours or the
-  account's.
+- `check_proxy_os` and `find_proxy_by_os` send their requests through the proxy to a
+  third-party service, `tls.peet.ws` unless `NODEMAVEN_MCP_OS_CHECK_URL` names
+  another: it sees the exit IP, not yours or the account's.
 - `browser_open` returns the session id and live view link, not the session's
   connection URL, which carries a token.
 
