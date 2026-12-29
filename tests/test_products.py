@@ -24,6 +24,7 @@ class Api:
         self.routes = {}
         self.requests = []
         self.delays = {}  # seconds to wait before answering, by method and path
+        self.drop = set()  # methods and paths that close the connection without an answer
         self.drip = {}  # seconds to wait before each byte of the body, by method and path
 
     def on(self, method, path, *answers):
@@ -43,6 +44,9 @@ def api(monkeypatch):
                                    "auth": self.headers.get("Authorization"),
                                    "agent": self.headers.get("User-Agent")})
             time.sleep(state.delays.get((self.command, path), 0))
+            if (self.command, path) in state.drop:
+                self.close_connection = True
+                return
             answers = state.routes.get((self.command, path), [(404, {"error": "Not found"})])
             status, payload = answers.pop(0) if len(answers) > 1 else answers[0]
             raw = json.dumps(payload).encode()

@@ -36,6 +36,8 @@ MAX_WAIT = 300
 #: credit would be spent and the request_id lost.
 REMOTE_MAX_WAIT = 45
 REMOTE_SUBMIT_TIMEOUT = 50
+#: ApiError.status of a request that was sent and got no answer: it may have been carried out.
+NO_ANSWER = -1
 ANSWER_CHARS = 12000
 MAX_SOURCES = 10
 PAGE_CHARS = 20000
@@ -120,8 +122,10 @@ def _request(base: str, path: str, auth: dict[str, str], method: str = "GET",
     except urllib.error.HTTPError as exc:
         raise ApiError(exc.code,
                        _message(exc.read(MAX_RESPONSE_BYTES + 1)) or exc.reason) from None
-    except (urllib.error.URLError, OSError) as exc:
+    except urllib.error.URLError as exc:  # failed before the request was sent
         raise ApiError(0, f"cannot reach the API: {type(exc).__name__}") from None
+    except OSError as exc:
+        raise ApiError(NO_ANSWER, f"no answer from the API: {type(exc).__name__}") from None
     try:
         return json.loads(raw) if raw else {}
     except ValueError:
@@ -173,7 +177,7 @@ def _within(seconds: float, func: Callable[[], Any]) -> Any:
     if "error" in done:
         raise done["error"]
     if "value" not in done:
-        raise ApiError(0, "cannot reach the API: TimeoutError")
+        raise ApiError(NO_ANSWER, "no answer from the API: TimeoutError")
     return done["value"]
 
 
@@ -206,10 +210,11 @@ def _llm(path: str, method: str = "GET", body: Optional[dict] = None,
     except ApiError as exc:
         # An auth error may quote the key it refused; it must not reach the client.
         exc.message = exc.message.replace(key, "<API_KEY>")
-        raise ToolError(_llm_reason(exc, results=path.startswith("results/"))) from None
+        raise ToolError(_llm_reason(exc, results=path.startswith("results/"),
+                                    submit=path == "submit/")) from None
 
 
-def _llm_reason(exc: ApiError, results: bool = False) -> str:
+def _llm_reason(exc: ApiError, results: bool = False, submit: bool = False) -> str:
     low = exc.message.lower()
     if "credit" in low or "purchase" in low:
         return (f"{exc.message}. The LLM API needs credits: the account needs a credit "
@@ -220,6 +225,9 @@ def _llm_reason(exc: ApiError, results: bool = False) -> str:
                 "section of the NodeMaven dashboard.")
     if exc.status == 404 and results:
         return "No such request_id on this account."
+    if exc.status == NO_ANSWER and submit:
+        return (f"LLM API: {exc.message}. The question may still have been accepted: check "
+                "llm_balance before asking it again.")
     return f"LLM API error {exc.status}: {exc.message}"
 
 
@@ -285,15 +293,9 @@ def ask_llm(
     if city:
         location["city"] = city
     started = time.monotonic()
-    try:
-        data = _llm("submit/", "POST", {"questions": [question], "platforms": platforms,
-                                        "locations": [location]},
-                    REMOTE_SUBMIT_TIMEOUT if REMOTE.get() else TIMEOUT)
-    except ToolError as exc:
-        if "TimeoutError" not in str(exc):
-            raise
-        raise ToolError(f"{exc}. The question may still have been accepted: check "
-                        "llm_balance before asking it again.") from None
+    data = _llm("submit/", "POST", {"questions": [question], "platforms": platforms,
+                                    "locations": [location]},
+                REMOTE_SUBMIT_TIMEOUT if REMOTE.get() else TIMEOUT)
     request_id = data.get("request_id") if isinstance(data, dict) else None
     if not request_id:
         raise ToolError("the LLM API accepted the question but returned no request_id")

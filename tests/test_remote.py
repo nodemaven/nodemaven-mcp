@@ -248,3 +248,19 @@ def test_parallel_requests_keep_their_keys(mcp_url, monkeypatch):
         echo.shutdown()
         echo.server_close()
     assert balances == list(range(12))
+
+
+def test_submit_without_an_answer_warns_before_asking_again(api, mcp_url):  # noqa: F811
+    api.drop.add(("POST", "submit/"))
+    result = call(mcp_url, "ask_llm", {"question": "q"}, auth=f"x-api-key {OTHER_KEY}")
+    assert result["isError"] is True and "llm_balance" in text(result)
+
+
+def test_submit_that_never_connected_does_not_warn(api, mcp_url, monkeypatch):  # noqa: F811
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    monkeypatch.setenv("NODEMAVEN_LLM_BASE_URL", f"http://127.0.0.1:{port}/")
+    result = call(mcp_url, "ask_llm", {"question": "q"}, auth=f"x-api-key {OTHER_KEY}")
+    assert result["isError"] is True and "cannot reach the API" in text(result)
+    assert "llm_balance" not in text(result)
