@@ -66,7 +66,8 @@ order; an order is HTTP or SOCKS5 for all of its IPs.
 
 Asks ChatGPT and Gemini through the NodeMaven LLM API. Each question to each platform
 spends one credit, refunded if that answer fails. The API works once the account has
-bought a credit pack; it then also gets 2 free credits a month.
+bought a credit pack; it then also gets 2 free credits a month. These tools are also
+[hosted](#remote-mode), with nothing to install.
 
 | Tool | What it does |
 |---|---|
@@ -150,9 +151,25 @@ conversation is sent.
 
 ## Remote mode
 
-`nodemaven-mcp remote` serves the LLM API tools (`llm_balance`, `ask_llm`,
-`llm_results`) over streamable HTTP, for clients that connect to a hosted server
-instead of starting one:
+The LLM API tools (`llm_balance`, `ask_llm`, `llm_results`) are also hosted at
+`https://mcp.nodemaven.com/mcp` (streamable HTTP), so there is nothing to install.
+Claude Code:
+
+```bash
+claude mcp add --transport http nodemaven-llm https://mcp.nodemaven.com/mcp --header "Authorization: Bearer YOUR_API_KEY"
+```
+
+Clients configured with JSON:
+
+```json
+{
+  "type": "http",
+  "url": "https://mcp.nodemaven.com/mcp",
+  "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+}
+```
+
+To host it yourself:
 
 ```bash
 nodemaven-mcp remote --host 0.0.0.0 --port 8000 --allowed-host mcp.example.com
@@ -168,16 +185,6 @@ nodemaven-mcp remote --host 0.0.0.0 --port 8000 --allowed-host mcp.example.com
   `GET /health` answers `{"status": "ok"}`. Put it behind HTTPS.
 - `--allowed-host` (repeatable) turns on Host and Origin checks for the public
   name; `--path` changes the endpoint, `/mcp` by default.
-
-A client config for it:
-
-```json
-{
-  "type": "http",
-  "url": "https://mcp.example.com/mcp",
-  "headers": { "Authorization": "x-api-key YOUR_API_KEY" }
-}
-```
 
 ## Development
 

@@ -25,11 +25,12 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .server import READ_ONLY, WRITE  # first: server registers products on import
+from .server import READ_ONLY, WRITE, _version  # first: server registers products on import
 from . import products  # noqa: I001
 
 remote = MCPServer(
     name="nodemaven-llm",
+    version=_version(),
     instructions=(
         "Ask ChatGPT and Gemini a question as a user in a chosen country, region or city "
         "sees it, through the NodeMaven LLM API, and get the answers with the sources they "

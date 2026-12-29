@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.nodemaven/nodemaven-llm",
+  "title": "NodeMaven LLM API",
+  "description": "Ask ChatGPT and Gemini as a user in a chosen country sees them; answers with cited sources",
+  "repository": {
+    "url": "https://github.com/nodemaven/nodemaven-mcp",
+    "source": "github"
+  },
+  "version": "0.2.8",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.nodemaven.com/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "value": "Bearer {api_key}",
+          "isRequired": true,
+          "isSecret": true,
+          "variables": {
+            "api_key": {
+              "description": "API key from the NodeMaven dashboard",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
