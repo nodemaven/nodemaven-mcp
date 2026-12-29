@@ -133,6 +133,29 @@ def test_remote_wait_answers_within_a_minute():
     # Clients drop a remote call that sends nothing for 60 seconds; the last results
     # request may add 5 seconds after the wait is over.
     assert prod.REMOTE_MAX_WAIT + 5 < 60
+    assert prod.REMOTE_SUBMIT_TIMEOUT < 60
+
+
+def test_remote_slow_submit_returns_the_request_id_without_polling(api, mcp_url, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(prod, "REMOTE_MAX_WAIT", 1, raising=False)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.delays[("POST", "submit/")] = 1.5
+    api.delays[("GET", "results/r1/")] = 4
+    out = call(mcp_url, "ask_llm", {"question": "q", "platforms": ["chatgpt", "gemini"]},
+               auth=f"x-api-key {OTHER_KEY}")["structuredContent"]
+    assert out == {"request_id": "r1", "pending": 2, "answers": []}
+    assert [r["path"] for r in api.requests] == ["submit/"]
+
+
+def test_remote_submit_timeout_warns_before_asking_again(api, mcp_url, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(prod, "REMOTE_SUBMIT_TIMEOUT", 1, raising=False)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.delays[("POST", "submit/")] = 3
+    started = time.monotonic()
+    result = call(mcp_url, "ask_llm", {"question": "q", "wait_seconds": 0},
+                  auth=f"x-api-key {OTHER_KEY}")
+    assert time.monotonic() - started < 2.5
+    assert result["isError"] is True and "llm_balance" in text(result)
 
 
 def test_local_wait_is_not_capped(api, monkeypatch):  # noqa: F811

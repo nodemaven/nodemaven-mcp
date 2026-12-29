@@ -34,6 +34,7 @@ MAX_WAIT = 300
 #: wait is over, and clients drop a remote call that sends nothing for 60 seconds: the
 #: credit would be spent and the request_id lost.
 REMOTE_MAX_WAIT = 45
+REMOTE_SUBMIT_TIMEOUT = 50
 ANSWER_CHARS = 12000
 MAX_SOURCES = 10
 PAGE_CHARS = 20000
@@ -258,14 +259,23 @@ def ask_llm(
     if city:
         location["city"] = city
     started = time.monotonic()
-    data = _llm("submit/", "POST", {"questions": [question], "platforms": platforms,
-                                    "locations": [location]})
+    try:
+        data = _llm("submit/", "POST", {"questions": [question], "platforms": platforms,
+                                        "locations": [location]},
+                    REMOTE_SUBMIT_TIMEOUT if REMOTE.get() else TIMEOUT)
+    except ToolError as exc:
+        if "TimeoutError" not in str(exc):
+            raise
+        raise ToolError(f"{exc}. The question may still have been accepted: check "
+                        "llm_balance before asking it again.") from None
     request_id = data.get("request_id") if isinstance(data, dict) else None
     if not request_id:
         raise ToolError("the LLM API accepted the question but returned no request_id")
     deadline = time.monotonic() + max(0, min(wait_seconds, MAX_WAIT))
     if REMOTE.get():
         deadline = min(deadline, started + REMOTE_MAX_WAIT)
+        if time.monotonic() >= started + REMOTE_MAX_WAIT:  # submitting took all the time
+            return {"request_id": request_id, "pending": len(platforms), "answers": []}
     while True:
         try:
             out = _results(request_id, deadline)

@@ -1,6 +1,7 @@
 import base64
 import json
 import threading
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -22,6 +23,7 @@ class Api:
     def __init__(self):
         self.routes = {}
         self.requests = []
+        self.delays = {}  # seconds to wait before answering, by method and path
 
     def on(self, method, path, *answers):
         self.routes[(method, path)] = list(answers)
@@ -39,6 +41,7 @@ def api(monkeypatch):
             state.requests.append({"method": self.command, "path": path, "body": body,
                                    "auth": self.headers.get("Authorization"),
                                    "agent": self.headers.get("User-Agent")})
+            time.sleep(state.delays.get((self.command, path), 0))
             answers = state.routes.get((self.command, path), [(404, {"error": "Not found"})])
             status, payload = answers.pop(0) if len(answers) > 1 else answers[0]
             raw = json.dumps(payload).encode()
