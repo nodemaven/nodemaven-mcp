@@ -24,6 +24,7 @@ class Api:
         self.routes = {}
         self.requests = []
         self.delays = {}  # seconds to wait before answering, by method and path
+        self.drip = {}  # seconds to wait before each byte of the body, by method and path
 
     def on(self, method, path, *answers):
         self.routes[(method, path)] = list(answers)
@@ -49,7 +50,17 @@ def api(monkeypatch):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
-            self.wfile.write(raw)
+            pause = state.drip.get((self.command, path))
+            if not pause:
+                self.wfile.write(raw)
+                return
+            try:
+                for byte in raw:
+                    self.wfile.write(bytes([byte]))
+                    self.wfile.flush()
+                    time.sleep(pause)
+            except OSError:  # the client gave up
+                pass
 
         do_GET = do_POST = do_DELETE = _serve
 

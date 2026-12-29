@@ -118,7 +118,8 @@ def test_ask_llm_over_http(api, mcp_url, monkeypatch):  # noqa: F811
 
 
 def test_remote_wait_is_capped_and_keeps_the_request_id(api, mcp_url, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(prod, "REMOTE_MAX_WAIT", 1, raising=False)
+    monkeypatch.setattr(prod, "REMOTE_MAX_WAIT", 2)
+    monkeypatch.setattr(prod, "POLL_SECONDS", 1.2)
     api.on("POST", "submit/", (200, {"request_id": "r1"}))
     api.on("GET", "results/r1/", (200, {"results": [
         {"platform": "chatgpt", "status": "pending", "country": "us", "question": "q"}]}))
@@ -127,6 +128,20 @@ def test_remote_wait_is_capped_and_keeps_the_request_id(api, mcp_url, monkeypatc
                auth=f"x-api-key {OTHER_KEY}")["structuredContent"]
     assert time.monotonic() - started < 5
     assert out["request_id"] == "r1" and out["pending"] == 1
+    # Asked at 0 and 1.2 seconds; the next request would start after the limit.
+    assert [r["path"] for r in api.requests] == ["submit/", "results/r1/", "results/r1/"]
+
+
+def test_remote_timeout_covers_the_whole_request(api, mcp_url, monkeypatch):  # noqa: F811
+    # Every byte arrives in time for the socket timeout, the answer as a whole does not.
+    monkeypatch.setattr(prod, "REMOTE_SUBMIT_TIMEOUT", 1)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.drip[("POST", "submit/")] = 0.2
+    started = time.monotonic()
+    result = call(mcp_url, "ask_llm", {"question": "q", "wait_seconds": 0},
+                  auth=f"x-api-key {OTHER_KEY}")
+    assert time.monotonic() - started < 2.5
+    assert result["isError"] is True and "llm_balance" in text(result)
 
 
 def test_remote_wait_answers_within_a_minute():

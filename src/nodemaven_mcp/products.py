@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
-from contextvars import ContextVar
-from typing import Any, Literal, Optional
+from contextvars import ContextVar, copy_context
+from typing import Any, Callable, Literal, Optional
 from urllib.parse import quote, urlsplit
 
 from mcp.server.mcpserver import Image
@@ -155,6 +156,27 @@ def _key_name() -> str:
     return "the API key in the Authorization header" if REMOTE.get() else "NODEMAVEN_APIKEY"
 
 
+def _within(seconds: float, func: Callable[[], Any]) -> Any:
+    """func() with a limit on its total time. urllib's timeout covers each socket operation
+    on its own, so a slow answer can take several times longer."""
+    done: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            done["value"] = func()
+        except Exception as exc:
+            done["error"] = exc
+
+    worker = threading.Thread(target=copy_context().run, args=(run,), daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if "error" in done:
+        raise done["error"]
+    if "value" not in done:
+        raise ApiError(0, "cannot reach the API: TimeoutError")
+    return done["value"]
+
+
 def _llm_key() -> str:
     if REMOTE.get():
         key = REQUEST_KEY.get()
@@ -174,9 +196,13 @@ def _llm(path: str, method: str = "GET", body: Optional[dict] = None,
          timeout: float = TIMEOUT) -> Any:
     key = _llm_key()
     base = os.environ.get("NODEMAVEN_LLM_BASE_URL", LLM_BASE_URL)
-    try:
+
+    def send() -> Any:
         return _request(base, path, {"Authorization": f"x-api-key {key}"}, method, body,
                         timeout)
+
+    try:
+        return _within(timeout, send) if REMOTE.get() else send()
     except ApiError as exc:
         # An auth error may quote the key it refused; it must not reach the client.
         exc.message = exc.message.replace(key, "<API_KEY>")
@@ -272,9 +298,10 @@ def ask_llm(
     if not request_id:
         raise ToolError("the LLM API accepted the question but returned no request_id")
     deadline = time.monotonic() + max(0, min(wait_seconds, MAX_WAIT))
-    if REMOTE.get():
-        deadline = min(deadline, started + REMOTE_MAX_WAIT)
-        if time.monotonic() >= started + REMOTE_MAX_WAIT:  # submitting took all the time
+    limit = started + REMOTE_MAX_WAIT if REMOTE.get() else None
+    if limit is not None:
+        deadline = min(deadline, limit)
+        if time.monotonic() >= limit:  # submitting took all the time
             return {"request_id": request_id, "pending": len(platforms), "answers": []}
     while True:
         try:
@@ -285,6 +312,8 @@ def ask_llm(
         left = deadline - time.monotonic()
         if not out["pending"] or left <= 0:
             return out
+        if limit is not None and limit - time.monotonic() <= POLL_SECONDS:
+            return out  # the next results request would start after the limit
         time.sleep(min(POLL_SECONDS, left))
 
 
