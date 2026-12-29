@@ -1,6 +1,7 @@
 import base64
 import json
 import threading
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -22,6 +23,9 @@ class Api:
     def __init__(self):
         self.routes = {}
         self.requests = []
+        self.delays = {}  # seconds to wait before answering, by method and path
+        self.drop = set()  # methods and paths that close the connection without an answer
+        self.drip = {}  # seconds to wait before each byte of the body, by method and path
 
     def on(self, method, path, *answers):
         self.routes[(method, path)] = list(answers)
@@ -39,6 +43,10 @@ def api(monkeypatch):
             state.requests.append({"method": self.command, "path": path, "body": body,
                                    "auth": self.headers.get("Authorization"),
                                    "agent": self.headers.get("User-Agent")})
+            time.sleep(state.delays.get((self.command, path), 0))
+            if (self.command, path) in state.drop:
+                self.close_connection = True
+                return
             answers = state.routes.get((self.command, path), [(404, {"error": "Not found"})])
             status, payload = answers.pop(0) if len(answers) > 1 else answers[0]
             raw = json.dumps(payload).encode()
@@ -46,7 +54,17 @@ def api(monkeypatch):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
-            self.wfile.write(raw)
+            pause = state.drip.get((self.command, path))
+            if not pause:
+                self.wfile.write(raw)
+                return
+            try:
+                for byte in raw:
+                    self.wfile.write(bytes([byte]))
+                    self.wfile.flush()
+                    time.sleep(pause)
+            except OSError:  # the client gave up
+                pass
 
         do_GET = do_POST = do_DELETE = _serve
 

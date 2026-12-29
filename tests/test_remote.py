@@ -117,6 +117,73 @@ def test_ask_llm_over_http(api, mcp_url, monkeypatch):  # noqa: F811
     assert {r["auth"] for r in api.requests} == {f"x-api-key {OTHER_KEY}"}
 
 
+def test_remote_wait_is_capped_and_keeps_the_request_id(api, mcp_url, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(prod, "REMOTE_MAX_WAIT", 2)
+    monkeypatch.setattr(prod, "POLL_SECONDS", 1.2)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.on("GET", "results/r1/", (200, {"results": [
+        {"platform": "chatgpt", "status": "pending", "country": "us", "question": "q"}]}))
+    started = time.monotonic()
+    out = call(mcp_url, "ask_llm", {"question": "q", "wait_seconds": 8},
+               auth=f"x-api-key {OTHER_KEY}")["structuredContent"]
+    assert time.monotonic() - started < 5
+    assert out["request_id"] == "r1" and out["pending"] == 1
+    # Asked at 0 and 1.2 seconds; the next request would start after the limit.
+    assert [r["path"] for r in api.requests] == ["submit/", "results/r1/", "results/r1/"]
+
+
+def test_remote_timeout_covers_the_whole_request(api, mcp_url, monkeypatch):  # noqa: F811
+    # Every byte arrives in time for the socket timeout, the answer as a whole does not.
+    monkeypatch.setattr(prod, "REMOTE_SUBMIT_TIMEOUT", 1)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.drip[("POST", "submit/")] = 0.2
+    started = time.monotonic()
+    result = call(mcp_url, "ask_llm", {"question": "q", "wait_seconds": 0},
+                  auth=f"x-api-key {OTHER_KEY}")
+    assert time.monotonic() - started < 2.5
+    assert result["isError"] is True and "llm_balance" in text(result)
+
+
+def test_remote_wait_answers_within_a_minute():
+    # Clients drop a remote call that sends nothing for 60 seconds; the last results
+    # request may add 5 seconds after the wait is over.
+    assert prod.REMOTE_MAX_WAIT + 5 < 60
+    assert prod.REMOTE_SUBMIT_TIMEOUT < 60
+
+
+def test_remote_slow_submit_returns_the_request_id_without_polling(api, mcp_url, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(prod, "REMOTE_MAX_WAIT", 1, raising=False)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.delays[("POST", "submit/")] = 1.5
+    api.delays[("GET", "results/r1/")] = 4
+    out = call(mcp_url, "ask_llm", {"question": "q", "platforms": ["chatgpt", "gemini"]},
+               auth=f"x-api-key {OTHER_KEY}")["structuredContent"]
+    assert out == {"request_id": "r1", "pending": 2, "answers": []}
+    assert [r["path"] for r in api.requests] == ["submit/"]
+
+
+def test_remote_submit_timeout_warns_before_asking_again(api, mcp_url, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(prod, "REMOTE_SUBMIT_TIMEOUT", 1, raising=False)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.delays[("POST", "submit/")] = 3
+    started = time.monotonic()
+    result = call(mcp_url, "ask_llm", {"question": "q", "wait_seconds": 0},
+                  auth=f"x-api-key {OTHER_KEY}")
+    assert time.monotonic() - started < 2.5
+    assert result["isError"] is True and "llm_balance" in text(result)
+
+
+def test_local_wait_is_not_capped(api, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(prod, "REMOTE_MAX_WAIT", 0, raising=False)
+    monkeypatch.setattr(prod, "POLL_SECONDS", 0.1)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.on("GET", "results/r1/", (200, {"results": [
+        {"platform": "chatgpt", "status": "pending", "country": "us", "question": "q"}]}))
+    started = time.monotonic()
+    prod.ask_llm("q", wait_seconds=1)
+    assert time.monotonic() - started >= 1
+
+
 def test_local_mode_still_reads_the_environment(api):  # noqa: F811
     api.on("GET", "balance/", (200, {"balance": 2}))
     assert prod.llm_balance() == {"balance": 2}
@@ -181,3 +248,19 @@ def test_parallel_requests_keep_their_keys(mcp_url, monkeypatch):
         echo.shutdown()
         echo.server_close()
     assert balances == list(range(12))
+
+
+def test_submit_without_an_answer_warns_before_asking_again(api, mcp_url):  # noqa: F811
+    api.drop.add(("POST", "submit/"))
+    result = call(mcp_url, "ask_llm", {"question": "q"}, auth=f"x-api-key {OTHER_KEY}")
+    assert result["isError"] is True and "llm_balance" in text(result)
+
+
+def test_submit_that_never_connected_does_not_warn(api, mcp_url, monkeypatch):  # noqa: F811
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    monkeypatch.setenv("NODEMAVEN_LLM_BASE_URL", f"http://127.0.0.1:{port}/")
+    result = call(mcp_url, "ask_llm", {"question": "q"}, auth=f"x-api-key {OTHER_KEY}")
+    assert result["isError"] is True and "cannot reach the API" in text(result)
+    assert "llm_balance" not in text(result)

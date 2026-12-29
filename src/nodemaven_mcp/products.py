@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
-from contextvars import ContextVar
-from typing import Any, Literal, Optional
+from contextvars import ContextVar, copy_context
+from typing import Any, Callable, Literal, Optional
 from urllib.parse import quote, urlsplit
 
 from mcp.server.mcpserver import Image
@@ -30,6 +31,13 @@ BROWSER_BASE_URL = "https://api.browser.nodemaven.com/api/v2/browser/"
 TIMEOUT = 60
 POLL_SECONDS = 5
 MAX_WAIT = 300
+#: ask_llm's limit in remote mode, submitting included. The response starts only when the
+#: wait is over, and clients drop a remote call that sends nothing for 60 seconds: the
+#: credit would be spent and the request_id lost.
+REMOTE_MAX_WAIT = 45
+REMOTE_SUBMIT_TIMEOUT = 50
+#: ApiError.status of a request that was sent and got no answer: it may have been carried out.
+NO_ANSWER = -1
 ANSWER_CHARS = 12000
 MAX_SOURCES = 10
 PAGE_CHARS = 20000
@@ -114,8 +122,10 @@ def _request(base: str, path: str, auth: dict[str, str], method: str = "GET",
     except urllib.error.HTTPError as exc:
         raise ApiError(exc.code,
                        _message(exc.read(MAX_RESPONSE_BYTES + 1)) or exc.reason) from None
-    except (urllib.error.URLError, OSError) as exc:
+    except urllib.error.URLError as exc:  # failed before the request was sent
         raise ApiError(0, f"cannot reach the API: {type(exc).__name__}") from None
+    except OSError as exc:
+        raise ApiError(NO_ANSWER, f"no answer from the API: {type(exc).__name__}") from None
     try:
         return json.loads(raw) if raw else {}
     except ValueError:
@@ -150,6 +160,27 @@ def _key_name() -> str:
     return "the API key in the Authorization header" if REMOTE.get() else "NODEMAVEN_APIKEY"
 
 
+def _within(seconds: float, func: Callable[[], Any]) -> Any:
+    """func() with a limit on its total time. urllib's timeout covers each socket operation
+    on its own, so a slow answer can take several times longer."""
+    done: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            done["value"] = func()
+        except Exception as exc:
+            done["error"] = exc
+
+    worker = threading.Thread(target=copy_context().run, args=(run,), daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if "error" in done:
+        raise done["error"]
+    if "value" not in done:
+        raise ApiError(NO_ANSWER, "no answer from the API: TimeoutError")
+    return done["value"]
+
+
 def _llm_key() -> str:
     if REMOTE.get():
         key = REQUEST_KEY.get()
@@ -169,16 +200,21 @@ def _llm(path: str, method: str = "GET", body: Optional[dict] = None,
          timeout: float = TIMEOUT) -> Any:
     key = _llm_key()
     base = os.environ.get("NODEMAVEN_LLM_BASE_URL", LLM_BASE_URL)
-    try:
+
+    def send() -> Any:
         return _request(base, path, {"Authorization": f"x-api-key {key}"}, method, body,
                         timeout)
+
+    try:
+        return _within(timeout, send) if REMOTE.get() else send()
     except ApiError as exc:
         # An auth error may quote the key it refused; it must not reach the client.
         exc.message = exc.message.replace(key, "<API_KEY>")
-        raise ToolError(_llm_reason(exc, results=path.startswith("results/"))) from None
+        raise ToolError(_llm_reason(exc, results=path.startswith("results/"),
+                                    submit=path == "submit/")) from None
 
 
-def _llm_reason(exc: ApiError, results: bool = False) -> str:
+def _llm_reason(exc: ApiError, results: bool = False, submit: bool = False) -> str:
     low = exc.message.lower()
     if "credit" in low or "purchase" in low:
         return (f"{exc.message}. The LLM API needs credits: the account needs a credit "
@@ -189,6 +225,9 @@ def _llm_reason(exc: ApiError, results: bool = False) -> str:
                 "section of the NodeMaven dashboard.")
     if exc.status == 404 and results:
         return "No such request_id on this account."
+    if exc.status == NO_ANSWER and submit:
+        return (f"LLM API: {exc.message}. The question may still have been accepted: check "
+                "llm_balance before asking it again.")
     return f"LLM API error {exc.status}: {exc.message}"
 
 
@@ -222,7 +261,8 @@ def _results(request_id: str, deadline: Optional[float] = None) -> dict[str, Any
 @server.tool(annotations=READ_ONLY)
 def llm_balance() -> dict[str, Any]:
     """Credits left for the NodeMaven LLM API (one credit = one question to one platform
-    in one location). Checking also grants this month's free credits."""
+    in one location). Not proxy traffic: it does not show how many GB are left. Checking
+    also grants this month's free credits."""
     data = _llm("balance/")
     return {"balance": data.get("balance") if isinstance(data, dict) else None}
 
@@ -240,7 +280,8 @@ def ask_llm(
     the NodeMaven LLM API, and return the answers with their cited sources. Spends one
     credit per platform (refunded if that answer fails). Most answers take 20-90 seconds;
     whatever is not ready after wait_seconds comes back as pending, with a request_id for
-    llm_results. platforms defaults to ["chatgpt"]; country is a 2-letter code."""
+    llm_results. The hosted server waits 45 seconds at most. platforms defaults to
+    ["chatgpt"]; country is a 2-letter code."""
     platforms = list(dict.fromkeys(["chatgpt"] if platforms is None else platforms))
     if not platforms:
         raise ToolError("platforms is empty: name chatgpt, gemini or both")
@@ -251,12 +292,19 @@ def ask_llm(
         location["region"] = region
     if city:
         location["city"] = city
+    started = time.monotonic()
     data = _llm("submit/", "POST", {"questions": [question], "platforms": platforms,
-                                    "locations": [location]})
+                                    "locations": [location]},
+                REMOTE_SUBMIT_TIMEOUT if REMOTE.get() else TIMEOUT)
     request_id = data.get("request_id") if isinstance(data, dict) else None
     if not request_id:
         raise ToolError("the LLM API accepted the question but returned no request_id")
     deadline = time.monotonic() + max(0, min(wait_seconds, MAX_WAIT))
+    limit = started + REMOTE_MAX_WAIT if REMOTE.get() else None
+    if limit is not None:
+        deadline = min(deadline, limit)
+        if time.monotonic() >= limit:  # submitting took all the time
+            return {"request_id": request_id, "pending": len(platforms), "answers": []}
     while True:
         try:
             out = _results(request_id, deadline)
@@ -266,6 +314,8 @@ def ask_llm(
         left = deadline - time.monotonic()
         if not out["pending"] or left <= 0:
             return out
+        if limit is not None and limit - time.monotonic() <= POLL_SECONDS:
+            return out  # the next results request would start after the limit
         time.sleep(min(POLL_SECONDS, left))
 
 
