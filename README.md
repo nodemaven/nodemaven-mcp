@@ -28,6 +28,8 @@ traffic.
 | `proxy_url` | Proxy string for a country, region, city or ISP, with an optional sticky session and its lifetime. Residential or mobile IPs, HTTP or SOCKS5. |
 | `check_proxy` | Opens one connection through the proxy and returns the status, the exit IP and the time it took. Residential or mobile. |
 | `test_proxy_on_site` | Requests one page of a site through the proxy and reports the status, size, time, and whether it looks blocked (403, 429, captcha or challenge page). Residential or mobile. The page is not returned. |
+| `check_proxy_os` | Estimates which operating system a site sees behind the exit IP: Windows, Linux or Android, Apple, or unknown. Read from the TCP connection, not the browser. |
+| `find_proxy_by_os` | Opens sticky sessions until one looks like Windows, or like Linux/Android, and returns its proxy string. Stops after 20 tries by default. |
 | `list_locations` | Countries, regions, cities and ISPs available for targeting, with the codes `proxy_url` takes. |
 | `account_status` | Remaining traffic, subscription status, whether traffic is frozen. |
 | `traffic_stats` | Traffic used over time. |
@@ -120,6 +122,7 @@ Without `uv`: `pip install nodemaven-mcp` and use `"command": "nodemaven-mcp"`.
 | `NODEMAVEN_LOGIN`, `NODEMAVEN_PASSWORD` | Optional. Proxy credentials to use instead of the account's own, e.g. a sub-user. |
 | `NODEMAVEN_MCP_ALLOW_WRITE` | `1` allows the tools that change the account. Off by default. |
 | `NODEMAVEN_MCP_REVEAL_PASSWORD` | `1` puts real passwords into `proxy_url`, `isp_proxy_urls` and `create_sub_user` output. Off by default. |
+| `NODEMAVEN_MCP_OS_CHECK_URL` | Optional. Another service for `check_proxy_os` and `find_proxy_by_os` that answers like `https://tls.peet.ws/api/all`. |
 | `NODEMAVEN_BROWSER_TOKEN` | The token from the dashboard's Scraping Browser page. Needed for the browser tools. It is valid for 30 days; copy the current one when the tools say so. |
 
 ## Credentials
@@ -133,6 +136,9 @@ server keeps secrets out of them:
   account email are never returned.
 - `test_proxy_on_site` and `test_isp_proxy_on_site` return no page content, and
   remove proxy passwords from connection errors.
+- `check_proxy_os` and `find_proxy_by_os` send their requests to `tls.peet.ws`, a
+  third-party service, through the proxy: it sees the exit IP, not yours or the
+  account's.
 - `browser_open` returns the session id and live view link, not the session's
   connection URL, which carries a token.
 

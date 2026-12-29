@@ -98,7 +98,8 @@ def fake(monkeypatch):
     return client
 
 
-READ_TOOLS = {"proxy_url", "check_proxy", "test_proxy_on_site", "list_locations",
+READ_TOOLS = {"proxy_url", "check_proxy", "test_proxy_on_site", "check_proxy_os",
+              "find_proxy_by_os", "list_locations",
               "account_status", "traffic_stats", "top_domains", "list_sub_users",
               "list_whitelist_ips", "isp_availability", "list_isp_proxies", "isp_proxy_urls",
               "check_isp_proxy", "test_isp_proxy_on_site"}

@@ -32,6 +32,8 @@ CALLS = (
     ("proxy_url", {"country": "us", "session_id": "smoke1", "ttl": "10m"}),
     ("check_proxy", {"country": "us"}),
     ("check_proxy", {"country": "us", "session_id": "smoke1", "ttl": "10m"}),
+    ("check_proxy_os", {"country": "us", "session_id": "smoke1", "ttl": "10m"}),
+    ("find_proxy_by_os", {"os": "windows", "max_tries": 8}),
     ("traffic_stats", {}),
     ("top_domains", {"limit": 3}),
     ("list_sub_users", {}),
