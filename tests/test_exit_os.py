@@ -140,7 +140,13 @@ def test_find_gives_up_when_nothing_can_be_read(exits):
 
 def test_find_checks_several_sessions_at_once(exits, monkeypatch):
     monkeypatch.setattr(exit_os, "PARALLEL", 4)
-    exits[0].append(answer(WINDOWS))
+    together = threading.Barrier(4, timeout=10)  # breaks unless all four overlap
+
+    def fetch(proxy_url, url):
+        together.wait()
+        return answer(WINDOWS)
+
+    monkeypatch.setattr(srv, "_fetch_through", fetch)
     out = exit_os.find_proxy_by_os("windows", max_tries=6)
     assert out["found"] is True and 1 <= out["tries"] <= 4
 
