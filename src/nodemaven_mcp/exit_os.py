@@ -200,8 +200,6 @@ def find_proxy_by_os(
                 }
             if started == max_tries and not running:
                 break
-            if seen.total() >= PARALLEL and seen["failed"] == seen.total():
-                break  # nothing readable so far: the service or the proxy is down
     except NodeMavenError as e:
         raise ToolError(str(e)) from e
     finally:

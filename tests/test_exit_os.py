@@ -131,11 +131,18 @@ def test_find_stops_when_time_is_up(exits, monkeypatch):
     assert out["tries"] == 0 and "in time" in out["last_error"]
 
 
-def test_find_gives_up_when_nothing_can_be_read(exits):
+def test_find_goes_on_after_failures(exits):
+    answers, asked = exits
+    answers += [(503, "", b"")] * 5 + [answer(WINDOWS)]
+    out = exit_os.find_proxy_by_os("windows")
+    assert out["found"] is True and out["seen"] == {"failed": 5, "windows": 1}
+
+
+def test_find_says_why_nothing_could_be_read(exits):
     answers, asked = exits
     answers.append((503, "", b""))
-    out = exit_os.find_proxy_by_os("windows")
-    assert out["found"] is False and len(asked) == 1 and "503" in out["last_error"]
+    out = exit_os.find_proxy_by_os("windows", max_tries=3)
+    assert out["found"] is False and out["seen"] == {"failed": 3} and "503" in out["last_error"]
 
 
 def test_find_checks_several_sessions_at_once(exits, monkeypatch):
