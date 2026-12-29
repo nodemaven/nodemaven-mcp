@@ -30,6 +30,10 @@ BROWSER_BASE_URL = "https://api.browser.nodemaven.com/api/v2/browser/"
 TIMEOUT = 60
 POLL_SECONDS = 5
 MAX_WAIT = 300
+#: ask_llm's limit in remote mode, submitting included. The response starts only when the
+#: wait is over, and clients drop a remote call that sends nothing for 60 seconds: the
+#: credit would be spent and the request_id lost.
+REMOTE_MAX_WAIT = 45
 ANSWER_CHARS = 12000
 MAX_SOURCES = 10
 PAGE_CHARS = 20000
@@ -222,7 +226,8 @@ def _results(request_id: str, deadline: Optional[float] = None) -> dict[str, Any
 @server.tool(annotations=READ_ONLY)
 def llm_balance() -> dict[str, Any]:
     """Credits left for the NodeMaven LLM API (one credit = one question to one platform
-    in one location). Checking also grants this month's free credits."""
+    in one location). Not proxy traffic: it does not show how many GB are left. Checking
+    also grants this month's free credits."""
     data = _llm("balance/")
     return {"balance": data.get("balance") if isinstance(data, dict) else None}
 
@@ -240,7 +245,8 @@ def ask_llm(
     the NodeMaven LLM API, and return the answers with their cited sources. Spends one
     credit per platform (refunded if that answer fails). Most answers take 20-90 seconds;
     whatever is not ready after wait_seconds comes back as pending, with a request_id for
-    llm_results. platforms defaults to ["chatgpt"]; country is a 2-letter code."""
+    llm_results. The hosted server waits 45 seconds at most. platforms defaults to
+    ["chatgpt"]; country is a 2-letter code."""
     platforms = list(dict.fromkeys(["chatgpt"] if platforms is None else platforms))
     if not platforms:
         raise ToolError("platforms is empty: name chatgpt, gemini or both")
@@ -251,12 +257,15 @@ def ask_llm(
         location["region"] = region
     if city:
         location["city"] = city
+    started = time.monotonic()
     data = _llm("submit/", "POST", {"questions": [question], "platforms": platforms,
                                     "locations": [location]})
     request_id = data.get("request_id") if isinstance(data, dict) else None
     if not request_id:
         raise ToolError("the LLM API accepted the question but returned no request_id")
     deadline = time.monotonic() + max(0, min(wait_seconds, MAX_WAIT))
+    if REMOTE.get():
+        deadline = min(deadline, started + REMOTE_MAX_WAIT)
     while True:
         try:
             out = _results(request_id, deadline)

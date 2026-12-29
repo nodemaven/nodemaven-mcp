@@ -73,7 +73,7 @@ bought a credit pack; it then also gets 2 free credits a month. These tools are 
 |---|---|
 | `ask_llm` | Asks ChatGPT and/or Gemini a question from a chosen country (optionally region and city) and returns the answers with their cited sources. Waits up to 90 seconds by default, then returns a `request_id` for what is not ready yet. |
 | `llm_results` | The answers for an earlier `ask_llm` by its `request_id`. |
-| `llm_balance` | Credits left. |
+| `llm_balance` | LLM API credits left. Not proxy traffic: that is `account_status`. |
 
 ### Scraping Browser
 
@@ -180,6 +180,9 @@ nodemaven-mcp remote --host 0.0.0.0 --port 8000 --allowed-host mcp.example.com
   not stored or logged.
 - The server's own `NODEMAVEN_APIKEY` is never used in this mode, so a request
   without a key gets an error and spends nothing.
+- `ask_llm` waits 45 seconds at most, so that clients with a one-minute limit do not
+  drop the call. Answers that are not ready come back as pending; `llm_results`
+  fetches them and spends nothing.
 - The proxy, account, ISP and Scraping Browser tools are not served remotely.
 - Stateless JSON responses: several copies can run behind a load balancer.
   `GET /health` answers `{"status": "ok"}`. Put it behind HTTPS.

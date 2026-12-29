@@ -117,6 +117,35 @@ def test_ask_llm_over_http(api, mcp_url, monkeypatch):  # noqa: F811
     assert {r["auth"] for r in api.requests} == {f"x-api-key {OTHER_KEY}"}
 
 
+def test_remote_wait_is_capped_and_keeps_the_request_id(api, mcp_url, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(prod, "REMOTE_MAX_WAIT", 1, raising=False)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.on("GET", "results/r1/", (200, {"results": [
+        {"platform": "chatgpt", "status": "pending", "country": "us", "question": "q"}]}))
+    started = time.monotonic()
+    out = call(mcp_url, "ask_llm", {"question": "q", "wait_seconds": 8},
+               auth=f"x-api-key {OTHER_KEY}")["structuredContent"]
+    assert time.monotonic() - started < 5
+    assert out["request_id"] == "r1" and out["pending"] == 1
+
+
+def test_remote_wait_answers_within_a_minute():
+    # Clients drop a remote call that sends nothing for 60 seconds; the last results
+    # request may add 5 seconds after the wait is over.
+    assert prod.REMOTE_MAX_WAIT + 5 < 60
+
+
+def test_local_wait_is_not_capped(api, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(prod, "REMOTE_MAX_WAIT", 0, raising=False)
+    monkeypatch.setattr(prod, "POLL_SECONDS", 0.1)
+    api.on("POST", "submit/", (200, {"request_id": "r1"}))
+    api.on("GET", "results/r1/", (200, {"results": [
+        {"platform": "chatgpt", "status": "pending", "country": "us", "question": "q"}]}))
+    started = time.monotonic()
+    prod.ask_llm("q", wait_seconds=1)
+    assert time.monotonic() - started >= 1
+
+
 def test_local_mode_still_reads_the_environment(api):  # noqa: F811
     api.on("GET", "balance/", (200, {"balance": 2}))
     assert prod.llm_balance() == {"balance": 2}
