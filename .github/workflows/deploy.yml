@@ -1,0 +1,47 @@
+# Deploys a released version from PyPI to the server behind https://mcp.nodemaven.com.
+# Started by hand; to roll back, run it with an older version. Setup: deploy/README.md.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version on PyPI, such as 0.2.6
+        required: true
+        default: "0.2.6"
+
+permissions:
+  contents: read
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install on the server
+        env:
+          VERSION: ${{ inputs.version }}
+          SSH_HOST: ${{ secrets.DEPLOY_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version"; exit 1; }
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # shellcheck disable=SC2029 # VERSION is checked above and expands here on purpose
+          tar -C deploy -c . | ssh -i ~/.ssh/deploy -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$SSH_HOST" \
+            "set -e; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; tar -x -C \"\$d\"; sudo -n bash \"\$d/deploy.sh\" $VERSION"
+      - name: Check the public address
+        run: |
+          body=$(curl -fsS --retry 12 --retry-delay 5 --retry-all-errors -m 10 \
+            https://mcp.nodemaven.com/health)
+          echo "$body"
+          [[ $body == *'"ok"'* ]]

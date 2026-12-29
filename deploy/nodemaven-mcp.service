@@ -1,0 +1,22 @@
+[Unit]
+Description=NodeMaven MCP server (remote mode)
+Wants=network-online.target
+After=network-online.target
+# Keep restarting, however often it fails.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/opt/nodemaven-mcp/current/bin/nodemaven-mcp remote --host 127.0.0.1 --port 8000 --allowed-host mcp.nodemaven.com
+Restart=always
+RestartSec=3
+# On a restart, requests still running after this are cut off.
+TimeoutStopSec=30
+
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

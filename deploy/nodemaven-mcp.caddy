@@ -1,0 +1,11 @@
+# Caddy gets and renews the TLS certificate, and passes Host and Authorization through
+# unchanged. Access logging is off unless a `log` directive is added. Leave it off, and never
+# set `log_credentials`: Authorization carries the user's API key.
+mcp.nodemaven.com {
+	reverse_proxy 127.0.0.1:8000 {
+		transport http {
+			# Some requests take up to 5 minutes, and answers are sent only when complete.
+			response_header_timeout 330s
+		}
+	}
+}
