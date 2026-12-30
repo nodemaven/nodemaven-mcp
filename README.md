@@ -176,8 +176,8 @@ nodemaven-mcp remote --host 0.0.0.0 --port 8000 --allowed-host mcp.example.com
 ```
 
 - Each request brings the caller's own API key in its `Authorization` header, as
-  `x-api-key <key>` or `Bearer <key>`. The key is used for that request only; it is
-  not stored or logged.
+  `Bearer <key>`, `x-api-key <key>` or the key alone. The key is used for that request
+  only; it is not stored or logged.
 - The server's own `NODEMAVEN_APIKEY` is never used in this mode, so a request
   without a key gets an error and spends nothing.
 - `ask_llm` waits 45 seconds at most, so that clients with a one-minute limit do not

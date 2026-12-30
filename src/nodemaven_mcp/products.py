@@ -185,9 +185,9 @@ def _llm_key() -> str:
     if REMOTE.get():
         key = REQUEST_KEY.get()
         if not key:
-            raise ToolError("No API key: send it as 'Authorization: x-api-key <key>' (or "
-                            "Bearer <key>). It is the key from the Profile section of the "
-                            "NodeMaven dashboard.")
+            raise ToolError("No API key: send it in the Authorization header, as "
+                            "'Bearer <key>' or the key alone. It is the key from the Profile "
+                            "section of the NodeMaven dashboard.")
         return key
     key = os.environ.get("NODEMAVEN_APIKEY")
     if not key:
