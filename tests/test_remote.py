@@ -70,6 +70,13 @@ def test_lists_only_llm_tools_without_a_key(mcp_url):
     assert sorted(t["name"] for t in tools) == ["ask_llm", "llm_balance", "llm_results"]
 
 
+def test_every_tool_has_a_title_and_a_read_only_hint(mcp_url):
+    for tool in rpc(mcp_url, "tools/list")["result"]["tools"]:
+        assert tool.get("title"), tool["name"]
+        assert tool["annotations"].get("title") == tool["title"]
+        assert tool["annotations"]["readOnlyHint"] is (tool["name"] != "ask_llm")
+
+
 def test_names_its_version(mcp_url):
     info = rpc(mcp_url, "initialize", {
         "protocolVersion": "2025-06-18", "capabilities": {},

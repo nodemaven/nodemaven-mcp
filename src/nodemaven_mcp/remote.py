@@ -66,9 +66,13 @@ async def _bind_key(ctx: Any, call_next: Any) -> Any:
 
 
 remote.middleware.append(_bind_key)
-remote.tool(annotations=READ_ONLY)(products.llm_balance)
-remote.tool(annotations=WRITE)(products.ask_llm)
-remote.tool(annotations=READ_ONLY)(products.llm_results)
+for _tool, _title, _hints in (
+    (products.llm_balance, "Check LLM API credits", READ_ONLY),
+    (products.ask_llm, "Ask ChatGPT and Gemini", WRITE),
+    (products.llm_results, "Get pending answers", READ_ONLY),
+):
+    # Clients read the title from either place.
+    remote.tool(title=_title, annotations=_hints.model_copy(update={"title": _title}))(_tool)
 
 
 @remote.custom_route("/health", methods=["GET"])
