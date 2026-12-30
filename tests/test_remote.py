@@ -61,7 +61,8 @@ def test_api_key_header_forms():
     assert remote.api_key("x-api-key abc") == "abc"
     assert remote.api_key("Bearer abc") == "abc"
     assert remote.api_key("  X-API-KEY   abc ") == "abc"
-    for bad in (None, "", "abc", "Basic abc", "Bearer", "Bearer a b"):
+    assert remote.api_key(" abc ") == "abc"
+    for bad in (None, "", " ", "Basic abc", "Bearer", "x-api-key ", "Bearer a b", "a b"):
         assert remote.api_key(bad) is None
 
 
@@ -75,6 +76,18 @@ def test_every_tool_has_a_title_and_a_read_only_hint(mcp_url):
         assert tool.get("title"), tool["name"]
         assert tool["annotations"].get("title") == tool["title"]
         assert tool["annotations"]["readOnlyHint"] is (tool["name"] != "ask_llm")
+
+
+def test_a_key_without_a_scheme_reaches_the_api(api, mcp_url):  # noqa: F811
+    api.on("GET", "balance/", (200, {"balance": 4}))
+    assert call(mcp_url, "llm_balance", auth=OTHER_KEY)["isError"] is False
+    assert [r["auth"] for r in api.requests] == [f"x-api-key {OTHER_KEY}"]
+
+
+def test_instructions_describe_and_do_not_direct():
+    words = remote.remote.instructions
+    assert "one credit per platform and location" in words
+    assert "tell the user" not in words and "call llm_balance" not in words
 
 
 def test_names_its_version(mcp_url):

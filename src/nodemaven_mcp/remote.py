@@ -1,10 +1,10 @@
 """Remote mode: the NodeMaven LLM API tools over streamable HTTP.
 
 For clients that connect to a hosted server instead of starting one. Each request carries
-the caller's own API key in its Authorization header, as ``x-api-key <key>`` or
-``Bearer <key>``. The key is used for that request only: it is not stored, not logged and
-not shared with other requests, and the server's own ``NODEMAVEN_APIKEY`` is never used, so
-a request without a key cannot spend anyone else's credits.
+the caller's own API key in its Authorization header, as ``x-api-key <key>``,
+``Bearer <key>`` or the key alone. The key is used for that request only: it is not stored,
+not logged and not shared with other requests, and the server's own ``NODEMAVEN_APIKEY`` is
+never used, so a request without a key cannot spend anyone else's credits.
 
 Only ``llm_balance``, ``ask_llm`` and ``llm_results`` are served. The proxy, account and
 Scraping Browser tools stay in the local (stdio) server.
@@ -35,21 +35,21 @@ remote = MCPServer(
         "Ask ChatGPT and Gemini a question as a user in a chosen country, region or city "
         "sees it, through the NodeMaven LLM API, and get the answers with the sources they "
         "cite. ask_llm spends one credit per platform and location (refunded if that answer "
-        "fails); call llm_balance first and tell the user how many credits a batch will "
-        "spend. llm_results fetches answers that were still pending."
+        "fails). llm_balance shows the credits left. llm_results fetches answers that were "
+        "still pending and spends nothing."
     ),
 )
 
 
 def api_key(authorization: Optional[str]) -> Optional[str]:
-    """The key from an Authorization header value: ``x-api-key <key>`` or ``Bearer <key>``."""
+    """The key from an Authorization header value: ``x-api-key <key>``, ``Bearer <key>`` or
+    the key alone, which is what people paste when a client asks only for the header value."""
     if not authorization:
         return None
-    scheme, _, value = authorization.strip().partition(" ")
-    value = value.strip()
-    if scheme.lower() in ("x-api-key", "bearer") and value and " " not in value:
-        return value
-    return None
+    parts = authorization.split()
+    if parts and parts[0].lower() in ("x-api-key", "bearer"):
+        parts = parts[1:]
+    return parts[0] if len(parts) == 1 else None
 
 
 async def _bind_key(ctx: Any, call_next: Any) -> Any:
