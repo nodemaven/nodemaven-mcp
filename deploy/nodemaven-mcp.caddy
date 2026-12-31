@@ -2,10 +2,20 @@
 # unchanged. Access logging is off unless a `log` directive is added. Leave it off, and never
 # set `log_credentials`: Authorization carries the user's API key.
 mcp.nodemaven.com {
-	reverse_proxy 127.0.0.1:8000 {
-		transport http {
-			# Some requests take up to 5 minutes, and answers are sent only when complete.
-			response_header_timeout 330s
+	# The list of NodeMaven's MCP servers, for directories and clients that look for one.
+	handle /.well-known/ai-catalog.json {
+		root * /etc/caddy/nodemaven-mcp
+		rewrite * /ai-catalog.json
+		header Content-Type application/ai-catalog+json
+		header Access-Control-Allow-Origin *
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8000 {
+			transport http {
+				# Some requests take up to 5 minutes, and answers are sent only when complete.
+				response_header_timeout 330s
+			}
 		}
 	}
 }
