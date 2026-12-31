@@ -1,0 +1,67 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "NodeMaven",
+    "identifier": "https://nodemaven.com",
+    "documentationUrl": "https://github.com/nodemaven"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:nodemaven.com:nodemaven-llm:mcp",
+      "type": "application/mcp-server-card+json",
+      "data": {
+        "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+        "name": "io.github.nodemaven/nodemaven-llm",
+        "title": "NodeMaven LLM API",
+        "description": "Ask ChatGPT and Gemini as a user in a chosen country sees them; answers with cited sources",
+        "version": "0.2.11",
+        "repository": {
+          "url": "https://github.com/nodemaven/nodemaven-mcp",
+          "source": "github"
+        },
+        "remotes": [
+          {
+            "type": "streamable-http",
+            "url": "https://mcp.nodemaven.com/mcp",
+            "headers": [
+              {
+                "name": "Authorization",
+                "value": "Bearer {api_key}",
+                "isRequired": true,
+                "isSecret": true,
+                "variables": {
+                  "api_key": {
+                    "description": "API key from the NodeMaven dashboard",
+                    "isRequired": true,
+                    "isSecret": true
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "identifier": "urn:air:nodemaven.com:nodemaven-mcp:mcp",
+      "displayName": "NodeMaven",
+      "description": "Residential, mobile and ISP proxies: proxy strings with geo-targeting and sticky sessions, connection and site checks, usage and account tools.",
+      "type": "application/mcp-server+json",
+      "url": "https://raw.githubusercontent.com/nodemaven/nodemaven-mcp/main/server.json"
+    },
+    {
+      "identifier": "urn:air:nodemaven.com:serpmaven:mcp",
+      "displayName": "SERP Maven",
+      "description": "Google search through a real Chrome browser and your own residential proxy.",
+      "type": "application/mcp-server+json",
+      "url": "https://raw.githubusercontent.com/nodemaven/serpmaven/main/server.json"
+    },
+    {
+      "identifier": "urn:air:nodemaven.com:stealthmaven:mcp",
+      "displayName": "stealthmaven",
+      "description": "A Chromium browser for AI agents, with its language, time zone and location matched to the proxy.",
+      "type": "application/mcp-server+json",
+      "url": "https://raw.githubusercontent.com/nodemaven/stealthmaven/main/server.json"
+    }
+  ]
+}

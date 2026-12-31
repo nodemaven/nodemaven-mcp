@@ -24,6 +24,9 @@ it at `https://mcp.nodemaven.com` with a certificate it gets and renews itself.
 
 ## Afterwards
 
+- **Server list:** `ai-catalog.json` is served at
+  `https://mcp.nodemaven.com/.well-known/ai-catalog.json`. It comes from this folder, not from
+  PyPI, so a deploy of the version already running is enough to update it.
 - **Roll back:** run the workflow with an older version, 0.2.6 or later (remote mode starts
   there). A version that fails its health check is rolled back by itself.
 - **Logs:** `journalctl -u nodemaven-mcp` and `journalctl -u caddy`. Requests are not logged by
