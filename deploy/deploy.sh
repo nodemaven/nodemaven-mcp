@@ -59,7 +59,9 @@ fi
 
 # The site is a file of its own, so other sites on this Caddy are left alone.
 mkdir -p /etc/caddy/conf.d /etc/caddy/nodemaven-mcp
-install -m 644 "$here/ai-catalog.json" /etc/caddy/nodemaven-mcp/ai-catalog.json
+# The catalog names the version that runs, also after a roll back.
+sed "s/\"version\": \"[^\"]*\"/\"version\": \"$version\"/" "$here/ai-catalog.json" \
+  > /etc/caddy/nodemaven-mcp/ai-catalog.json
 install -m 644 "$here/nodemaven-mcp.caddy" /etc/caddy/conf.d/nodemaven-mcp.caddy
 grep -qxF 'import conf.d/*.caddy' /etc/caddy/Caddyfile \
   || printf '\nimport conf.d/*.caddy\n' >> /etc/caddy/Caddyfile

@@ -54,6 +54,10 @@ def test_catalog_entries_are_unique_and_have_one_source():
     for entry in entries:
         assert entry["type"].startswith("application/mcp-server")
         assert ("url" in entry) != ("data" in entry)
+    assert {e["identifier"]: e["url"] for e in entries if "url" in e} == {
+        f"urn:air:nodemaven.com:{name}:mcp":
+            f"https://raw.githubusercontent.com/nodemaven/{name}/main/server.json"
+        for name in ("nodemaven-mcp", "serpmaven", "stealthmaven")}
 
 
 def test_the_catalog_is_served_and_installed():
@@ -62,3 +66,11 @@ def test_the_catalog_is_served_and_installed():
     assert "handle /.well-known/ai-catalog.json {" in site
     folder = re.search(r"root \* (\S+)", site).group(1)
     assert f"{folder}/ai-catalog.json" in script
+
+
+def test_a_deploy_writes_its_own_version_into_the_catalog():
+    script = (ROOT / "deploy" / "deploy.sh").read_text(encoding="utf-8")
+    assert '\\"version\\": \\"$version\\"' in script
+    # deploy.sh replaces every "version" in the file, so there has to be only the card's.
+    text = (ROOT / "deploy" / "ai-catalog.json").read_text(encoding="utf-8")
+    assert text.count('"version":') == 1
